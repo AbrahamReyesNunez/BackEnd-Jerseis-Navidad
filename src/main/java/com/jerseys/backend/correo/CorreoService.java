@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
@@ -66,6 +67,10 @@ public class CorreoService {
             .ofPattern("d 'de' MMMM 'a las' HH:mm", Locale.of("es", "ES"))
             .withZone(ZoneId.of("Europe/Madrid"));
 
+    /** Logo de la cabecera (src/main/resources/correo/logo.png), incrustado en cada correo. */
+    private static final String LOGO_CID = "logo";
+    private static final ClassPathResource LOGO = new ClassPathResource("correo/logo.png");
+
     private final JavaMailSender mail; // null = no hay servidor SMTP: se escribe en la consola
     private final InternetAddress remitente;
     private final Executor envios;
@@ -116,18 +121,20 @@ public class CorreoService {
                 """
                 Hola %s:
 
-                Gracias por apuntarte al concurso de jerseys navideños «El hilo que nos une».
-                Para activar tu cuenta, abre este enlace (caduca en 24 horas):
+                Para activar tu cuenta en el concurso de jerséis navideños «El hilo que nos une»,
+                abre este enlace (caduca en 24 horas):
 
                 %s
+
+                ¡Gracias por apuntarte!
 
                 Si no te has registrado tú, ignora este correo.
                 """.formatted(nombre, enlace),
                 plantilla("¡Ya casi estás!",
                         "<p>Hola " + htmlEscape(nombre) + ":</p>"
-                                + "<p>Gracias por apuntarte al concurso de jerseys navideños "
-                                + "<strong>«El hilo que nos une»</strong>. Pulsa el botón para activar tu cuenta "
-                                + "(el enlace caduca en 24 horas).</p>",
+                                + "<p>Para activar tu cuenta en el concurso de jerséis navideños "
+                                + "<strong>«El hilo que nos une»</strong>, pulsa el botón "
+                                + "(el enlace caduca en 24 horas). ¡Gracias por apuntarte!</p>",
                         "Activar mi cuenta", enlace,
                         "Si no te has registrado tú, ignora este correo.")));
     }
@@ -157,7 +164,7 @@ public class CorreoService {
         String siguientePaso = puedeResubir
                 ? "Todavía está abierto el plazo de subida, así que puedes subir otra foto."
                 : "El plazo de subida ya ha terminado, así que no podrás subir otra foto.";
-        enviarDespuesDelCommit(new Mensaje(destinatario, "Tu jersey ha sido retirado del concurso",
+        enviarDespuesDelCommit(new Mensaje(destinatario, "Hemos retirado tu jersey del concurso · El hilo que nos une",
                 """
                 Hola %s:
 
@@ -166,7 +173,7 @@ public class CorreoService {
 
                 %s
                 """.formatted(nombre, motivo, siguientePaso),
-                plantilla("Tu jersey ha sido retirado",
+                plantilla("Hemos retirado tu jersey",
                         "<p>Hola " + htmlEscape(nombre) + ":</p>"
                                 + "<p>Un administrador ha retirado la foto de tu jersey.</p>"
                                 + "<p><strong>Motivo:</strong> " + htmlEscape(motivo) + "</p>"
@@ -205,16 +212,16 @@ public class CorreoService {
                 """
                 Hola %s:
 
-                ¡Empieza la votación del concurso de jerseys navideños «El hilo que nos une»!
-                Entra, mira los jerseys y reparte tus puntos: 3 a tu favorito, 2 al segundo y 1 al tercero.
+                ¡Empieza la votación del concurso de jerséis navideños «El hilo que nos une»!
+                Entra, mira los jerséis y reparte tus puntos: 3 a tu favorito, 2 al segundo y 1 al tercero.
                 Tienes hasta el %s.
 
                 %s
                 """.formatted(d.nombre(), hasta, enlace),
                 plantilla("¡Ya puedes votar!",
                         "<p>Hola " + htmlEscape(d.nombre()) + ":</p>"
-                                + "<p>¡Empieza la votación del concurso de jerseys navideños "
-                                + "<strong>«El hilo que nos une»</strong>! Entra, mira los jerseys y reparte tus "
+                                + "<p>¡Empieza la votación del concurso de jerséis navideños "
+                                + "<strong>«El hilo que nos une»</strong>! Entra, mira los jerséis y reparte tus "
                                 + "puntos: 3 a tu favorito, 2 al segundo y 1 al tercero.</p>"
                                 + "<p>Tienes hasta el <strong>" + hasta + "</strong>.</p>",
                         "Ir a votar", enlace, null))).toList());
@@ -261,7 +268,7 @@ public class CorreoService {
         enviarATodosDespuesDelCommit(destinatarios.stream().map(d -> {
             String premioGanado = premioPorEmail.get(d.email());
             String enhorabuena = premioGanado == null ? ""
-                    : "¡ENHORABUENA! Tu jersey ha ganado «" + premioGanado + "».\n\n";
+                    : "¡Enhorabuena! Tu jersey ha ganado «" + premioGanado + "».\n\n";
             String enhorabuenaHtml = premioGanado == null ? ""
                     : "<p style=\"font-size:17px\"><strong>¡Enhorabuena! Tu jersey ha ganado «"
                     + htmlEscape(premioGanado) + "».</strong></p>";
@@ -271,7 +278,7 @@ public class CorreoService {
                     """
                     Hola %s:
 
-                    %sYa están los ganadores del concurso de jerseys navideños «El hilo que nos une»:
+                    %sYa están los ganadores del concurso de jerséis navideños «El hilo que nos une»:
 
                     %s
                     ¡Gracias a todos por participar!
@@ -280,7 +287,7 @@ public class CorreoService {
                     """.formatted(d.nombre(), enhorabuena, texto, enlace),
                     plantilla("¡Ya tenemos ganadores!",
                             "<p>Hola " + htmlEscape(d.nombre()) + ":</p>" + enhorabuenaHtml
-                                    + "<p>Ya están los ganadores del concurso de jerseys navideños "
+                                    + "<p>Ya están los ganadores del concurso de jerséis navideños "
                                     + "<strong>«El hilo que nos une»</strong>:</p>" + html
                                     + "<p>¡Gracias a todos por participar!</p>",
                             "Ver los ganadores", enlace, null));
@@ -381,6 +388,10 @@ public class CorreoService {
         ayudante.setTo(mensaje.para());
         ayudante.setSubject(mensaje.asunto());
         ayudante.setText(mensaje.texto(), mensaje.html());
+        // El logo va DENTRO del correo (imagen "incrustada", cid:logo), no enlazado a una web:
+        // así se ve aunque el programa de correo bloquee las imágenes de internet.
+        // Tiene que añadirse DESPUÉS de setText.
+        ayudante.addInline(LOGO_CID, LOGO, "image/png");
         mail.send(mime);
     }
 
@@ -419,9 +430,11 @@ public class CorreoService {
                     <tr><td align="center">
                       <table role="presentation" width="560" cellpadding="0" cellspacing="0"
                              style="max-width:560px;width:100%%;background:#ffffff;border-radius:10px;overflow:hidden">
-                        <tr><td style="background:#b3122e;color:#ffffff;padding:20px 28px;font-size:20px;font-weight:bold">
-                          El hilo que nos une
+                        <tr><td bgcolor="#ffffff" style="background:#ffffff;padding:20px 28px 16px;color:#0b4a26;font-size:20px;font-weight:bold">
+                          <img src="cid:%s" width="504" alt="El hilo que nos une"
+                               style="display:block;width:100%%;max-width:504px;height:auto;border:0">
                         </td></tr>
+                        <tr><td style="background:#b3122e;height:4px;line-height:4px;font-size:0">&nbsp;</td></tr>
                         <tr><td style="padding:28px;font-size:15px;line-height:1.5">
                           <h1 style="font-size:22px;margin:0 0 16px">%s</h1>
                           %s
@@ -429,14 +442,14 @@ public class CorreoService {
                           %s
                         </td></tr>
                         <tr><td style="padding:16px 28px;background:#faf8f5;font-size:12px;color:#888">
-                          Concurso de jerseys navideños. Has recibido este correo porque tienes una cuenta en el concurso.
+                          Concurso de jerséis navideños. Has recibido este correo porque tienes una cuenta en el concurso.
                         </td></tr>
                       </table>
                     </td></tr>
                   </table>
                 </body>
                 </html>
-                """.formatted(htmlEscape(titulo), cuerpoHtml, boton, nota);
+                """.formatted(LOGO_CID, htmlEscape(titulo), cuerpoHtml, boton, nota);
     }
 
     private static boolean vacio(String texto) {
