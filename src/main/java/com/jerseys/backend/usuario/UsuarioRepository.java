@@ -23,6 +23,9 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
 
     boolean existsByEmailNormalizado(String emailNormalizado);
 
+    /** La cuenta enlazada con esa cuenta de Google ("sub" del ID token). */
+    Optional<Usuario> findByGoogleSub(String googleSub);
+
     boolean existsByRol(Rol rol);
 
     /**

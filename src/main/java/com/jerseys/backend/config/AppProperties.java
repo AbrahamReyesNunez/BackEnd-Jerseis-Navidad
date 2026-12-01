@@ -21,7 +21,8 @@ public record AppProperties(
         Cors cors,
         Imagenes imagenes,
         Limites limites,
-        Captcha captcha
+        Captcha captcha,
+        Google google
 ) {
     public record Jwt(String secreto, int expiracionHoras) {}
 
@@ -56,4 +57,7 @@ public record AppProperties(
 
     /** CAPTCHA del registro (Cloudflare Turnstile). Ver VerificadorCaptcha. */
     public record Captcha(boolean activado, String secreto) {}
+
+    /** «Continuar con Google»: el ID de cliente de Google Cloud (público). Ver VerificadorGoogle. */
+    public record Google(String clientId) {}
 }

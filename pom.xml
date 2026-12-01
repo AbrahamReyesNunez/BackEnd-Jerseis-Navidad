@@ -98,6 +98,12 @@
 			<artifactId>bucket4j_jdk17-core</artifactId>
 			<version>${bucket4j.version}</version>
 		</dependency>
+		<!-- Google API Client: comprobar el "ID token" del botón «Continuar con Google» -->
+		<dependency>
+			<groupId>com.google.api-client</groupId>
+			<artifactId>google-api-client</artifactId>
+			<version>2.9.2</version>
+		</dependency>
 
 		<!-- ===== Correo electrónico ===== -->
 		<dependency>

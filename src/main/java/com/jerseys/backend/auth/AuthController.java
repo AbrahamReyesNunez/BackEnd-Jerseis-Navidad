@@ -1,5 +1,7 @@
 package com.jerseys.backend.auth;
 
+import com.jerseys.backend.auth.VerificadorGoogle.CuentaGoogle;
+import com.jerseys.backend.auth.dto.AuthDtos.GoogleRequest;
 import com.jerseys.backend.auth.dto.AuthDtos.LoginRequest;
 import com.jerseys.backend.auth.dto.AuthDtos.LoginResponse;
 import com.jerseys.backend.auth.dto.AuthDtos.MensajeResponse;
@@ -52,14 +54,17 @@ public class AuthController {
     private final AppProperties props;
     private final LimitadorPeticiones limitador;
     private final VerificadorCaptcha captcha;
+    private final VerificadorGoogle verificadorGoogle;
 
     public AuthController(AuthService authService, UsuarioRepository usuarios, AppProperties props,
-                          LimitadorPeticiones limitador, VerificadorCaptcha captcha) {
+                          LimitadorPeticiones limitador, VerificadorCaptcha captcha,
+                          VerificadorGoogle verificadorGoogle) {
         this.authService = authService;
         this.usuarios = usuarios;
         this.props = props;
         this.limitador = limitador;
         this.captcha = captcha;
+        this.verificadorGoogle = verificadorGoogle;
     }
 
     @PostMapping("/registro")
@@ -121,6 +126,19 @@ public class AuthController {
     public LoginResponse login(@Valid @RequestBody LoginRequest datos, HttpServletRequest peticion) {
         limitador.comprobar(Accion.LOGIN, DatosCliente.de(peticion).ip());
         return authService.login(datos);
+    }
+
+    @PostMapping("/google")
+    @Operation(summary = "«Continuar con Google»: entra con el ID token del botón de Google, o crea la cuenta. "
+            + "La primera vez hacen falta las casillas (si no: 400 REGISTRO_GOOGLE_INCOMPLETO). "
+            + "Devuelve el mismo JWT que el login. 429 si hay demasiados intentos")
+    public LoginResponse google(@Valid @RequestBody GoogleRequest datos, HttpServletRequest peticion) {
+        DatosCliente cliente = DatosCliente.de(peticion);
+        limitador.comprobar(Accion.LOGIN, cliente.ip());
+        // Fuera de la transacción de entrarConGoogle(): así no ocupamos una conexión a la BD
+        // mientras esperamos a Google (la primera vez descarga sus claves públicas).
+        CuentaGoogle cuenta = verificadorGoogle.comprobar(datos.credential());
+        return authService.entrarConGoogle(cuenta, datos, cliente);
     }
 
     @GetMapping("/yo")

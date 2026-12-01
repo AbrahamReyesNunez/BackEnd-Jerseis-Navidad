@@ -39,7 +39,7 @@ public class SeguridadConfig {
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(reglas -> reglas
                         // ----- Públicas -----
-                        .requestMatchers("/api/auth/registro", "/api/auth/login",
+                        .requestMatchers("/api/auth/registro", "/api/auth/login", "/api/auth/google",
                                 "/api/auth/verificar", "/api/auth/reenviar-verificacion",
                                 "/api/auth/olvide-password", "/api/auth/restablecer-password").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/fase").permitAll()
