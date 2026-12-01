@@ -68,7 +68,7 @@ public class CorreoService {
             .withZone(ZoneId.of("Europe/Madrid"));
 
     /** Logo de la cabecera (src/main/resources/correo/logo.png), incrustado en cada correo. */
-    private static final String LOGO_CID = "logo";
+    private static final String LOGO_CID = "logo@elhiloquenosune.es";
     private static final ClassPathResource LOGO = new ClassPathResource("correo/logo.png");
 
     private final JavaMailSender mail; // null = no hay servidor SMTP: se escribe en la consola
@@ -391,7 +391,7 @@ public class CorreoService {
         // El logo va DENTRO del correo (imagen "incrustada", cid:logo), no enlazado a una web:
         // así se ve aunque el programa de correo bloquee las imágenes de internet.
         // Tiene que añadirse DESPUÉS de setText.
-        ayudante.addInline(LOGO_CID, LOGO, "image/png");
+        ayudante.addInline(LOGO_CID, "logo.png", LOGO, "image/png");
         mail.send(mime);
     }
 
