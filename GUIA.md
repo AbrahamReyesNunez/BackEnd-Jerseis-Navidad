@@ -616,9 +616,18 @@ Según el plan de ASIR ("Documentación despliegue de servicios en VPS"): VPS de
 Con el túnel, UFW solo necesita **SSH**: el túnel sale del servidor hacia Cloudflare, no hace falta abrir el 80 ni el 443.
 
 - **Imagen:** `eclipse-temurin:21-jre` (Ubuntu). **No** una `alpine`: OpenCV (detección de caras y de fotos inapropiadas) no funciona en Alpine.
-- **Base de datos:** PostgreSQL 17 con un volumen para sus datos. Basta con crear una base de datos vacía y un usuario: las tablas las crea el backend al arrancar (Flyway).
+- **Base de datos:** la de **Supabase** (ver "Base de datos: Supabase"), así que en el VPS no hace falta contenedor de PostgreSQL.
 - **Memoria:** con 8 GB hay de sobra. Se puede limitar Java a 1-2 GB con `JAVA_TOOL_OPTIONS=-Xmx1g`.
 - **Tests:** si se ejecutan dentro de un contenedor, **no como root**: el PostgreSQL de los tests se niega a arrancar como root.
+
+### Base de datos: Supabase
+
+El backend usa la base de datos PostgreSQL del proyecto de Supabase.
+
+- **Conexión:** en Supabase, botón **Connect** → **Session pooler** (no "Direct connection", que solo funciona por IPv6 y desde Docker suele fallar, ni "Transaction pooler", que da problemas con JDBC). De ahí salen `DB_URL` (`jdbc:postgresql://<host>:5432/postgres?sslmode=require`), `DB_USUARIO` (`postgres.<id-del-proyecto>`) y `DB_PASSWORD` 🔒.
+- **No ejecutéis migraciones a mano** en el editor SQL de Supabase. Las aplica Flyway al arrancar el backend (sección 4). Si se ejecutan a mano, Flyway no se entera y vuelve a intentarlo, y es fácil saltarse una o hacerlas desordenadas.
+- **Flyway ya está al día en Supabase (hecho el 1 de diciembre de 2026).** La BD se había preparado a mano hasta la V9, sin la tabla `flyway_schema_history`, así que la primera conexión se hizo con `FLYWAY_BASELINE=true` y `FLYWAY_BASELINE_VERSION=9`: Flyway creó su tabla, apuntó V1–V9 como hechas sin ejecutarlas y desde la V10 las aplica solo. **No hay que repetirlo**: en el servidor, `FLYWAY_BASELINE=false`. Esas variables solo sirven si algún día se conecta otra BD con tablas creadas a mano (si no, Flyway se para con "Found non-empty schema(s) … but no schema history table").
+- ⚠️ `FLYWAY_BASELINE_VERSION` tiene que ser la última migración que la BD tiene **de verdad**. Si se pone 9 y le falta alguna, Flyway no la ejecutará nunca y el backend fallará al arrancar (Hibernate dirá qué columna o tabla falta).
 
 ### Fotos: FTP
 
@@ -644,6 +653,8 @@ Todas están explicadas en `.env.example`. Las que cambian con este montaje:
 
 | Variable | Valor |
 | --- | --- |
+| `DB_URL`, `DB_USUARIO`, `DB_PASSWORD` 🔒 | Los del *Session pooler* de Supabase (ver "Base de datos: Supabase") |
+| `FLYWAY_BASELINE` | `false` (el baseline de Supabase ya está hecho, ver "Base de datos: Supabase") |
 | `URL_PUBLICA` | `https://elhiloquenosune.es` (sin `/` al final) |
 | `IMAGENES_ALMACEN` | `ftp` |
 | `FTP_HOST`, `FTP_PUERTO`, `FTP_USUARIO`, `FTP_PASSWORD` 🔒, `FTP_DIRECTORIO`, `FTP_FTPS` | Los del servidor FTP (ver "Fotos: FTP") |
@@ -665,11 +676,13 @@ Si es urgente: **Caching → Configuration → Purge Cache → Custom Purge** co
 
 ### Copias de seguridad
 
-Además de las *snapshots* del VPS, una copia diaria de la base de datos durante el concurso (por ejemplo, con `cron`):
+El plan gratuito de Supabase no deja descargar copias, así que conviene una copia diaria de la base de datos durante el concurso, desde el VPS (por ejemplo, con `cron`), con los mismos datos de conexión que `DB_URL`:
 
 ```bash
-docker exec <contenedor-postgres> pg_dump -U jerseys jerseys | gzip > /copias/jerseys-$(date +%F).sql.gz
+pg_dump "postgresql://<DB_USUARIO>:<DB_PASSWORD>@<host-del-session-pooler>:5432/postgres?sslmode=require" | gzip > /copias/jerseys-$(date +%F).sql.gz
 ```
+
+(`pg_dump` tiene que ser de la misma versión de PostgreSQL que Supabase o más nueva.)
 
 Y copia de la carpeta de fotos del FTP.
 
@@ -678,7 +691,7 @@ Y copia de la carpeta de fotos del FTP.
 1. `https://elhiloquenosune.es` abre el front, y `.com`, `.info` y `.store` redirigen a él.
 2. `https://elhiloquenosune.es/api/fase` responde (JSON con `"fase"`).
 3. `https://elhiloquenosune.es/swagger-ui.html` **no** responde (404).
-4. Desde fuera del VPS, `http://<IP-del-VPS>:8080` y el puerto 5432 **no** responden.
+4. Desde fuera del VPS, `http://<IP-del-VPS>:8080` **no** responde.
 5. Entrar como admin y mandar el correo de prueba (`POST /api/admin/correo/prueba`): llega.
 6. Poner las 6 fechas (sección "Fases y calendario del concurso").
 7. Registrarse con una cuenta nueva: llega el correo, el enlace activa la cuenta y el CAPTCHA funciona.
