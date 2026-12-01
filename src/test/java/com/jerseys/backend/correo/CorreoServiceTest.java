@@ -9,6 +9,7 @@ import com.jerseys.backend.correo.CorreoService.PremioTexto;
 import jakarta.mail.Multipart;
 import jakarta.mail.Part;
 import jakarta.mail.internet.InternetAddress;
+import jakarta.mail.internet.MimeBodyPart;
 import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -62,12 +63,30 @@ class CorreoServiceTest {
         assertThat(recibido.getSubject()).isEqualTo("Confirma tu cuenta · El hilo que nos une");
 
         // Versión en texto plano, para programas de correo que no muestran HTML
-        assertThat(parte(recibido, "text/plain")).contains(enlace).contains("Hola Ana <b>:");
+        assertThat(parte(recibido, "text/plain")).contains(enlace).contains("Hola Ana <b>:")
+                .contains("concurso de jerséis navideños")
+                .contains("¡Gracias por apuntarte!");
         // Versión HTML: con el botón, y lo que escribe el usuario escapado (no puede meter HTML)
         String html = parte(recibido, "text/html");
         assertThat(html).contains("href=\"http://localhost:8080/api/auth/verificar?token=abc&amp;x=1\"")
                 .contains("Hola Ana &lt;b&gt;:")
-                .doesNotContain("Ana <b>");
+                .doesNotContain("Ana <b>")
+                .contains("concurso de jerséis navideños");
+    }
+
+    @Test
+    void losCorreosLlevanElLogoDentroDelPropioCorreo() throws Exception {
+        correo(CONFIG, "").enviarVerificacion("ana@test.com", "Ana", "http://enlace");
+
+        MimeMessage recibido = smtp.getReceivedMessages()[0];
+        // El HTML apunta a la imagen incrustada (cid:logo), no a una web
+        assertThat(parte(recibido, "text/html")).contains("src=\"cid:logo\"");
+        // Y la imagen viaja dentro del correo, como PNG "inline" (no como archivo adjunto)
+        MimeBodyPart logo = parteConId(recibido, "<logo>");
+        assertThat(logo).as("el correo lleva el logo incrustado").isNotNull();
+        assertThat(logo.isMimeType("image/png")).isTrue();
+        assertThat(logo.getDisposition()).isEqualTo(Part.INLINE);
+        assertThat(logo.getInputStream().readAllBytes()).isNotEmpty();
     }
 
     @Test
@@ -93,6 +112,7 @@ class CorreoServiceTest {
         assertThat(recibidos).hasSize(2);
         assertThat(recibidos[0].getSubject()).isEqualTo("¡Ya puedes votar! · El hilo que nos une");
         assertThat(parte(recibidos[0], "text/plain")).contains("Hola Ana:")
+                .contains("mira los jerséis")
                 .contains("Tienes hasta el 13 de diciembre a las 12:00.");
         assertThat(parte(recibidos[1], "text/plain")).contains("Hola Beto:");
     }
@@ -111,9 +131,9 @@ class CorreoServiceTest {
         assertThat(parte(paraAna, "text/plain"))
                 .contains("- El favorito del público: Beto")
                 .contains("- El más divertido: Desierto")
-                .doesNotContain("ENHORABUENA");
+                .doesNotContain("Enhorabuena");
         assertThat(paraBeto.getSubject()).isEqualTo("¡Has ganado «El favorito del público»! · El hilo que nos une");
-        assertThat(parte(paraBeto, "text/plain")).contains("¡ENHORABUENA! Tu jersey ha ganado «El favorito del público».");
+        assertThat(parte(paraBeto, "text/plain")).contains("¡Enhorabuena! Tu jersey ha ganado «El favorito del público».");
     }
 
     @Test
@@ -124,6 +144,17 @@ class CorreoServiceTest {
                 .contains("Tu voto de 3 puntos ya no cuenta.")
                 .contains("Motivo: El jersey se ha retirado del concurso.")
                 .contains("puedes volver a dar esos puntos a otro jersey");
+    }
+
+    @Test
+    void elAvisoDeJerseyRetiradoLlevaElAsuntoYElTitulo() throws Exception {
+        correo(CONFIG, "").enviarJerseyEliminado("beto@test.com", "Beto", "Foto borrosa", false);
+
+        MimeMessage recibido = smtp.getReceivedMessages()[0];
+        assertThat(recibido.getSubject()).isEqualTo("Hemos retirado tu jersey del concurso · El hilo que nos une");
+        assertThat(parte(recibido, "text/plain")).contains("Motivo: Foto borrosa")
+                .contains("no podrás subir otra foto");
+        assertThat(parte(recibido, "text/html")).contains(">Hemos retirado tu jersey</h1>");
     }
 
     @Test
@@ -215,6 +246,23 @@ class CorreoServiceTest {
             Multipart partes = (Multipart) parte.getContent();
             for (int i = 0; i < partes.getCount(); i++) {
                 String encontrada = parte(partes.getBodyPart(i), tipo);
+                if (encontrada != null) {
+                    return encontrada;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Busca dentro del correo la parte con ese Content-ID (por ejemplo, la imagen incrustada "<logo>"). */
+    private static MimeBodyPart parteConId(Part parte, String contentId) throws Exception {
+        if (parte instanceof MimeBodyPart mime && contentId.equals(mime.getContentID())) {
+            return mime;
+        }
+        if (parte.isMimeType("multipart/*")) {
+            Multipart partes = (Multipart) parte.getContent();
+            for (int i = 0; i < partes.getCount(); i++) {
+                MimeBodyPart encontrada = parteConId(partes.getBodyPart(i), contentId);
                 if (encontrada != null) {
                     return encontrada;
                 }
