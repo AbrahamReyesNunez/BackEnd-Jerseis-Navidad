@@ -156,6 +156,41 @@ alert(datos.mensaje);   // OK → "Contraseña cambiada..." y llevarle al login
 
 Al cambiar la contraseña **se cierran todas las sesiones abiertas** de esa cuenta: los tokens anteriores dan `401`, también en otros navegadores. Si la cuenta no estaba verificada, queda verificada (el enlace le llegó a su correo).
 
+**«Continuar con Google»** (sirve para entrar y para crear cuenta; el front ya lo tiene en `main.js`). El botón de Google le da al navegador un *ID token* (un JWT firmado por Google) y el front se lo manda al backend, que devuelve **el mismo JWT que el login**:
+
+```js
+// El botón: <script src="https://accounts.google.com/gsi/client"> y luego
+google.accounts.id.initialize({ client_id: GOOGLE_CLIENT_ID, callback: ({ credential }) => entrar(credential) });
+
+async function entrar(credential, casillas = {}) {
+  const r = await fetch("/api/auth/google", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ credential, ...casillas }),
+  });
+  const datos = await r.json();
+  if (r.ok) sessionStorage.setItem("token", datos.token);          // igual que el login
+  else if (datos.codigo === "REGISTRO_GOOGLE_INCOMPLETO") {
+    // Cuenta nueva: pedid el nombre de usuario y las casillas, y volved a mandar EL MISMO credential
+    // (dura 1 hora) con { nombre, mayorDe18: true, aceptaPrivacidad: true, aceptaConsentimiento: true }
+  } else alert(datos.mensaje);
+}
+```
+
+- **Primera vez:** la persona **elige su nombre de usuario**: el nombre de su cuenta de Google no se usa. Sin nombre o sin las tres casillas, `400 REGISTRO_GOOGLE_INCOMPLETO` y no se crea nada. El nombre sigue las reglas del registro (de 2 a 60 caracteres, sin contar los espacios de los extremos); si no las cumple, `400 NOMBRE_NO_VALIDO`. Con todo correcto se crea la cuenta **ya verificada** (Google ha comprobado el email) y con una contraseña aleatoria que nadie sabe: si quiere entrar también con contraseña, la pone con «¿Has olvidado tu contraseña?». No lleva CAPTCHA (el token de Google ya demuestra que es una cuenta real), pero sí se rechazan los correos temporales (`EMAIL_TEMPORAL`).
+- **Las siguientes veces** se entra sin nombre ni casillas (si se manda un nombre, se ignora). La cuenta se reconoce por el id de Google (`sub`), así que sigue valiendo aunque cambie el email de su cuenta de Google.
+- **Ya tenía cuenta con contraseña y ese email verificado:** se enlaza con Google, conserva su nombre y puede entrar de las dos formas. Si ese email ya está enlazado con **otra** cuenta de Google: `409 EMAIL_CON_OTRA_CUENTA_DE_GOOGLE`.
+- **Había una cuenta SIN verificar con ese email:** nadie demostró que fuera suya (pudo crearla otra persona con su email). Pasa a ser de quien entra con Google: le pide el nombre y las casillas, y anula la contraseña anterior.
+- **Otros errores:** `401 GOOGLE_TOKEN_INVALIDO` (token falso, caducado, de otra web o con el email sin verificar), `403 CUENTA_BLOQUEADA`, `503 GOOGLE_NO_DISPONIBLE` (no se pudo hablar con Google), `503 GOOGLE_NO_CONFIGURADO` (falta `GOOGLE_CLIENT_ID`) y `429` (comparte el límite del login).
+- **Mi cuenta:** cambiar la contraseña y borrar la cuenta piden la contraseña actual. Quien solo ha entrado con Google tiene que ponerse una antes con «¿Has olvidado tu contraseña?».
+
+**Crear el ID de cliente** (una vez, con una cuenta de Google del concurso, no la personal de nadie):
+
+1. https://console.cloud.google.com → crear un proyecto.
+2. **Google Auth Platform** (antes «Pantalla de consentimiento de OAuth»): nombre de la app, correo de soporte y logo; público **Externo**; dominio autorizado `elhiloquenosune.es` y el enlace a la política de privacidad. Permisos: solo `openid`, `email` y `profile` (son básicos: Google no tiene que revisar la app). **Publicad la app** («En producción»): mientras esté «En pruebas» solo entran los usuarios de prueba que añadáis.
+3. **Clientes → Crear cliente → Aplicación web**. En **Orígenes de JavaScript autorizados**: `http://localhost`, `http://localhost:5500` (Live Server: abrid el front con `localhost`, no con `127.0.0.1`) y `https://elhiloquenosune.es`. No hace falta «URI de redirección».
+4. El **ID de cliente** (`…apps.googleusercontent.com`) es público y va en dos sitios: `GOOGLE_CLIENT_ID` del backend y `GOOGLE_CLIENT_ID` de `main.js` en el front. Tienen que ser el mismo: el backend solo acepta tokens emitidos para ese ID.
+
 **Mi cuenta** (con la sesión iniciada; las dos piden la contraseña actual):
 
 ```js
@@ -373,7 +408,7 @@ Un método marcado con `@Transactional` es **todo o nada**: si falla a mitad, se
   - `/api/admin/**` → solo `ADMIN`
   - `/api/ranking` → solo `ADMIN`: es el único que ve los votos y los puntos
   - `/api/jurado/**` → solo `JURADO`
-  - el resto de `/api/**` → cualquier usuario logueado, salvo las rutas públicas (registro, login, fase y resultados).
+  - el resto de `/api/**` → cualquier usuario logueado, salvo las rutas públicas (registro, login, login con Google, fase y resultados).
 - **IPs:** se guardan como HMAC (un hash con clave secreta), no en claro.
 - **Secretos:** las claves y contraseñas van en **variables de entorno**, nunca en el código ni en Git.
 
@@ -538,7 +573,7 @@ Tarda unos 3-5 minutos. Recomendación: en GitHub, **Settings → Branches → A
 
 Ejemplo: "los jerseys tienen un título".
 
-1. **BD:** crea la siguiente migración (mira el número más alto en `src/main/resources/db/migration/`; ahora es `V9`, así que tocaría `V10__titulo_jersey.sql`) con `ALTER TABLE jerseys ADD COLUMN titulo VARCHAR(60);`
+1. **BD:** crea la siguiente migración (mira el número más alto en `src/main/resources/db/migration/`; ahora es `V10`, así que tocaría `V11__titulo_jersey.sql`) con `ALTER TABLE jerseys ADD COLUMN titulo VARCHAR(60);`
 2. **Entidad:** añade el campo `titulo` a `Jersey.java` con su `@Column`.
 3. **DTO:** añádelo a los `record` de `JerseyDtos` donde deba entrar o salir.
 4. **Servicio:** aplica las reglas (longitud, palabras prohibidas…).
@@ -589,6 +624,7 @@ Ejemplo: "los jerseys tienen un título".
 - **Borrar la cuenta y cambiar la contraseña:** `POST /api/cuenta/borrar` y `POST /api/cuenta/cambiar-password` (ver "Mi cuenta" en la sección 2). La fila del usuario no se borra: se le quitan los datos personales y se marca `usuarios.borrada_en`, porque hay votos, jerseys y ganadores que apuntan a ella (migración `V8__borrar_cuenta_y_avisos.sql`). El admin ya no puede cambiar el rol ni desbloquear una cuenta borrada (`409 CUENTA_BORRADA`).
 - **Avisos por correo:** al empezar y cerrarse la votación, al publicar los ganadores y cuando un voto deja de contar (ver "Qué correos manda el backend"). Las fechas de envío se guardan en `configuracion` (V8).
 - **Solo mayores de 18:** la casilla del registro pasa de `mayorDe14` a `mayorDe18` ("Debes tener 18 años o más para participar"). En la BD, `mayor_14_confirmado` se sustituye por `mayor_18_confirmado`; las cuentas que ya existían quedan en `false`, porque confirmaron 14 y no 18 (migración V5).
+- **«Continuar con Google»:** `POST /api/auth/google` registra o inicia sesión con el ID token de Google (ver sección 2). Al registrarse, la persona elige su nombre de usuario (no se usa el de Google). `VerificadorGoogle` comprueba la firma, que es para nuestro ID de cliente (`GOOGLE_CLIENT_ID`), la caducidad y que Google ha verificado el email. La cuenta se reconoce por la columna nueva `usuarios.google_sub` (migración `V10__login_con_google.sql`); al borrar la cuenta se vacía.
 
 ---
 
@@ -660,6 +696,7 @@ Todas están explicadas en `.env.example`. Las que cambian con este montaje:
 | `FTP_HOST`, `FTP_PUERTO`, `FTP_USUARIO`, `FTP_PASSWORD` 🔒, `FTP_DIRECTORIO`, `FTP_FTPS` | Los del servidor FTP (ver "Fotos: FTP") |
 | `IMAGENES_URL_BASE` | Vacío en el caso A; la dirección web de las fotos en el caso B |
 | `TURNSTILE_SECRETO` | La clave secreta del widget. En Cloudflare → Turnstile, añadir `elhiloquenosune.es` a los *hostnames* del widget |
+| `GOOGLE_CLIENT_ID` | El ID de cliente de Google Cloud (sección 2, «Continuar con Google»). El mismo que el de `main.js` del front |
 | `MAIL_*` | El correo del centro (sección "Correo") |
 | `CORREO_PAUSA_MASIVOS` | `5s` (como mucho 720 correos por hora, ver sección "Correo") |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | El admin real (solo se usa la primera vez) |
@@ -695,6 +732,7 @@ Y copia de la carpeta de fotos del FTP.
 5. Entrar como admin y mandar el correo de prueba (`POST /api/admin/correo/prueba`): llega.
 6. Poner las 6 fechas (sección "Fases y calendario del concurso").
 7. Registrarse con una cuenta nueva: llega el correo, el enlace activa la cuenta y el CAPTCHA funciona.
+   Y con «Continuar con Google»: la primera vez pide el nombre de usuario y las casillas, y la segunda entra directamente.
 8. Subir una foto: aparece en la carpeta del FTP y se ve abriendo su `imagenUrl`. Retirarla como admin: desaparece del FTP y, como mucho en 5 minutos, de la web.
 9. Nombrar al jurado antes del 13 de diciembre.
 

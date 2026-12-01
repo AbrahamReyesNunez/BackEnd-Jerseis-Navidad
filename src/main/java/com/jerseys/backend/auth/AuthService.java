@@ -1,5 +1,7 @@
 package com.jerseys.backend.auth;
 
+import com.jerseys.backend.auth.VerificadorGoogle.CuentaGoogle;
+import com.jerseys.backend.auth.dto.AuthDtos.GoogleRequest;
 import com.jerseys.backend.auth.dto.AuthDtos.LoginRequest;
 import com.jerseys.backend.auth.dto.AuthDtos.LoginResponse;
 import com.jerseys.backend.auth.dto.AuthDtos.RegistroRequest;
@@ -35,6 +37,9 @@ public class AuthService {
     /** El enlace para cambiar la contraseña caduca antes: si alguien lo encuentra luego, ya no sirve. */
     private static final Duration VALIDEZ_TOKEN_PASSWORD = Duration.ofHours(1);
     private static final SecureRandom ALEATORIO = new SecureRandom();
+    /** Largo del nombre: las mismas reglas que el registro (RegistroRequest) y la columna usuarios.nombre. */
+    private static final int MIN_NOMBRE = 2;
+    private static final int MAX_NOMBRE = 60;
 
     private final UsuarioRepository usuarios;
     private final TokenVerificacionRepository tokens;
@@ -68,10 +73,7 @@ public class AuthService {
      */
     @Transactional
     public void registrar(RegistroRequest datos, DatosCliente cliente) {
-        if (correosTemporales.esTemporal(datos.email())) {
-            throw ApiException.peticionInvalida("EMAIL_TEMPORAL",
-                    "No se admiten correos temporales. Regístrate con tu correo habitual.");
-        }
+        comprobarQueNoEsTemporal(datos.email());
         String normalizado = NormalizadorEmail.normalizar(datos.email());
         if (usuarios.existsByEmailNormalizado(normalizado)) {
             throw ApiException.conflicto("EMAIL_YA_REGISTRADO", "Ya existe una cuenta con ese email");
@@ -179,6 +181,74 @@ public class AuthService {
         }
         return new LoginResponse(jwtService.generar(usuario), jwtService.segundosDeValidez(),
                 UsuarioResponse.de(usuario));
+    }
+
+    /**
+     * «Continuar con Google»: entra si ya tiene cuenta y, si no, la crea. Devuelve el mismo JWT que el login.
+     * La cuenta de Google llega ya comprobada por VerificadorGoogle (en el controlador, fuera de la transacción).
+     */
+    @Transactional
+    public LoginResponse entrarConGoogle(CuentaGoogle google, GoogleRequest datos, DatosCliente cliente) {
+        Usuario usuario = usuarios.findByGoogleSub(google.id())          // 1) ya ha entrado antes con Google
+                .orElseGet(() -> enlazarOCrear(google, datos, cliente));
+        if (!usuario.isActivo()) {
+            throw ApiException.prohibido("CUENTA_BLOQUEADA", "Tu cuenta está bloqueada");
+        }
+        return new LoginResponse(jwtService.generar(usuario), jwtService.segundosDeValidez(),
+                UsuarioResponse.de(usuario));
+    }
+
+    private Usuario enlazarOCrear(CuentaGoogle google, GoogleRequest datos, DatosCliente cliente) {
+        String normalizado = NormalizadorEmail.normalizar(google.email());
+        Usuario mismoEmail = usuarios.findByEmailNormalizado(normalizado).orElse(null);
+
+        // 2) Ya tenía cuenta con contraseña y ese email verificado: es suya, se enlaza
+        if (mismoEmail != null && mismoEmail.isVerificado()) {
+            if (mismoEmail.getGoogleSub() != null) {
+                // Otra cuenta de Google tiene ahora ese email (p. ej. una empresa lo ha reasignado)
+                throw ApiException.conflicto("EMAIL_CON_OTRA_CUENTA_DE_GOOGLE",
+                        "Ese email ya está enlazado con otra cuenta de Google. Entra con tu email y contraseña.");
+            }
+            mismoEmail.enlazarGoogle(google.id());
+            return mismoEmail;
+        }
+
+        // 3) Cuenta nueva: hacen falta un nombre elegido por la persona y las mismas casillas que en el registro
+        boolean sinNombre = datos.nombre() == null || datos.nombre().isBlank();
+        if (sinNombre || !(datos.mayorDe18() && datos.aceptaPrivacidad() && datos.aceptaConsentimiento())) {
+            throw ApiException.peticionInvalida("REGISTRO_GOOGLE_INCOMPLETO",
+                    "Para crear tu cuenta, elige tu nombre, confirma que tienes 18 años o más y acepta la "
+                            + "política de privacidad y el consentimiento.");
+        }
+        String nombre = datos.nombre().trim();
+        if (nombre.length() < MIN_NOMBRE || nombre.length() > MAX_NOMBRE) {
+            throw ApiException.peticionInvalida("NOMBRE_NO_VALIDO", "El nombre debe tener entre 2 y 60 caracteres");
+        }
+        comprobarQueNoEsTemporal(google.email());
+        // Contraseña aleatoria que nadie conoce: si quiere una, la pone con «¿Has olvidado tu contraseña?»
+        String passwordQueNadieSabe = codificador.encode(generarTokenAleatorio());
+        Usuario usuario;
+        if (mismoEmail == null) {
+            usuario = new Usuario(google.email(), normalizado, nombre, passwordQueNadieSabe);
+        } else {
+            // Había una cuenta SIN verificar con ese email: nadie demostró que fuera suyo (pudo crearla
+            // otra persona) y, sin verificar, no ha podido entrar ni subir ni votar. Pasa a ser de quien
+            // lo ha demostrado con Google: con su nombre, sus casillas y sin la contraseña de antes.
+            usuario = mismoEmail;
+            usuario.setNombre(nombre);
+            usuario.cambiarPassword(passwordQueNadieSabe);
+        }
+        usuario.enlazarGoogle(google.id());
+        usuario.registrarConsentimiento(props.privacidad().versionActual(), reloj.instant());
+        usuario.setIpRegistroHash(hash.hmac(cliente.ip()));
+        return usuarios.save(usuario);
+    }
+
+    private void comprobarQueNoEsTemporal(String email) {
+        if (correosTemporales.esTemporal(email)) {
+            throw ApiException.peticionInvalida("EMAIL_TEMPORAL",
+                    "No se admiten correos temporales. Regístrate con tu correo habitual.");
+        }
     }
 
     private void enviarCorreoVerificacion(Usuario usuario) {
