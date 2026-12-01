@@ -277,7 +277,7 @@ Con el backend arrancado **en tu ordenador** (perfil `dev`), abre **http://local
 2. Pulsa el botón **Authorize** (arriba a la derecha) y pega el token.
 3. Ya puedes probar las rutas protegidas.
 
-Pasadle este enlace al grupo del front: es la documentación oficial y siempre está al día, porque se genera a partir del código.
+Pasadle este enlace al grupo del front: es la documentación oficial y siempre está al día, porque se genera a partir del código. El paso a paso, con recetas y errores típicos, está en [SWAGGER.md](SWAGGER.md).
 
 ### CORS (solo en desarrollo)
 
