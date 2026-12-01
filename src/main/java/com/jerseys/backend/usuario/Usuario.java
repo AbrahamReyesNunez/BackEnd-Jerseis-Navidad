@@ -76,6 +76,10 @@ public class Usuario {
     @Column(name = "borrada_en")
     private Instant borradaEn;
 
+    /** Id de su cuenta de Google ("sub") si entra con Google; null si no. Ver V10__login_con_google.sql. */
+    @Column(name = "google_sub", unique = true)
+    private String googleSub;
+
     // JPA necesita un constructor vacío
     protected Usuario() {
     }
@@ -119,6 +123,7 @@ public class Usuario {
         this.emailNormalizado = this.email;
         this.nombre = "Cuenta borrada";
         this.passwordHash = hashInservible;
+        this.googleSub = null;    // si no, esa cuenta de Google entraría en esta cuenta borrada
         this.ipRegistroHash = null;
         this.rol = Rol.USUARIO;
         this.verificado = false;
@@ -131,6 +136,15 @@ public class Usuario {
         return borradaEn != null;
     }
 
+    /**
+     * Enlaza la cuenta con una cuenta de Google ("sub" de su ID token). Queda verificada:
+     * Google ya ha comprobado que el email es suyo.
+     */
+    public void enlazarGoogle(String idGoogle) {
+        this.googleSub = idGoogle;
+        this.verificado = true;
+    }
+
     public boolean puedeIniciarSesion() {
         return verificado && activo && !estaBorrada();
     }
@@ -141,8 +155,10 @@ public class Usuario {
     public String getEmail() { return email; }
     public String getEmailNormalizado() { return emailNormalizado; }
     public String getNombre() { return nombre; }
+    public void setNombre(String nombre) { this.nombre = nombre; }
     public int getVersionSesion() { return versionSesion; }
     public Instant getBorradaEn() { return borradaEn; }
+    public String getGoogleSub() { return googleSub; }
     public String getPasswordHash() { return passwordHash; }
     public Rol getRol() { return rol; }
     public void setRol(Rol rol) { this.rol = rol; }

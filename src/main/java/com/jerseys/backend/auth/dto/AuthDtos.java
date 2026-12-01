@@ -56,6 +56,25 @@ public final class AuthDtos {
             @NotBlank String password
     ) {}
 
+    /**
+     * «Continuar con Google»: { "credential": "<ID token de Google>", "nombre": "...", "mayorDe18": true, ... }
+     * El nombre y las casillas solo hacen falta la primera vez, al crear la cuenta (los comprueba
+     * AuthService): por eso no llevan @NotBlank ni @AssertTrue, para poder entrar las siguientes
+     * veces mandando solo el token.
+     */
+    public record GoogleRequest(
+            @NotBlank(message = "Falta el token de Google")
+            @Size(max = 4096)
+            String credential,
+
+            // El que elige la persona: el nombre de su cuenta de Google no se usa
+            String nombre,
+
+            boolean mayorDe18,
+            boolean aceptaPrivacidad,
+            boolean aceptaConsentimiento
+    ) {}
+
     public record LoginResponse(String token, long expiraEnSegundos, UsuarioResponse usuario) {}
 
     public record ReenviarRequest(@NotBlank @Email String email) {}
