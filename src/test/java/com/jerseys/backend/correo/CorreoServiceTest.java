@@ -111,9 +111,9 @@ class CorreoServiceTest {
         assertThat(parte(paraAna, "text/plain"))
                 .contains("- El favorito del público: Beto")
                 .contains("- El más divertido: Desierto")
-                .doesNotContain("ENHORABUENA");
+                .doesNotContain("Enhorabuena");
         assertThat(paraBeto.getSubject()).isEqualTo("¡Has ganado «El favorito del público»! · El hilo que nos une");
-        assertThat(parte(paraBeto, "text/plain")).contains("¡ENHORABUENA! Tu jersey ha ganado «El favorito del público».");
+        assertThat(parte(paraBeto, "text/plain")).contains("¡Enhorabuena! Tu jersey ha ganado «El favorito del público».");
     }
 
     @Test
