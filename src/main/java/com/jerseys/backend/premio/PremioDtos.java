@@ -34,6 +34,6 @@ public final class PremioDtos {
     /** Un premio y su ganador (ganador = null si quedó desierto). */
     public record PremioResponse(Categoria categoria, String nombre, String descripcion, GanadorResponse ganador) {}
 
-    /** Los 5 premios: primero el popular y luego las cuatro categorías del jurado. */
+    /** Los 4 premios: primero el popular y luego las tres categorías del jurado. */
     public record ResultadosResponse(List<PremioResponse> premios) {}
 }

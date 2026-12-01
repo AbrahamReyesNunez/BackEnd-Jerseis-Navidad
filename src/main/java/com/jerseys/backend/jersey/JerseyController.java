@@ -56,8 +56,9 @@ public class JerseyController {
     }
 
     @GetMapping
-    @Operation(summary = "Jerseys del concurso para votar (en fase VOTACION). Anónimos; 'esPropio' marca el tuyo")
+    @Operation(summary = "Galería: los jerseys del concurso desde la fase VOTACION. PÚBLICA (sin sesión también). "
+            + "Anónimos (solo nº y fotos); con sesión, 'esPropio' marca el tuyo")
     public List<JerseyVotableResponse> listar(@AuthenticationPrincipal UsuarioActual yo) {
-        return jerseyService.listarParaVotar(yo.id());
+        return jerseyService.listarParaVotar(yo == null ? null : yo.id());
     }
 }

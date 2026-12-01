@@ -21,7 +21,5 @@ public final class AdminDtos {
         }
     }
 
-    public record CambiarRolRequest(@NotNull Rol rol) {}
-
     public record CambiarActivoRequest(@NotNull Boolean activo) {}
 }

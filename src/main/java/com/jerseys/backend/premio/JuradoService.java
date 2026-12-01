@@ -23,8 +23,8 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
- * El jurado elige el ganador de sus cuatro categorías. No votan con puntos: se reúnen en persona,
- * lo hablan, y uno de ellos marca en la web el jersey ganador de cada categoría.
+ * El jurado elige el ganador de sus tres categorías. No votan: se reúnen en persona, lo hablan,
+ * y el ADMIN marca en la web el jersey ganador de cada categoría.
  *
  * Reglas:
  *  - Solo en la fase DECISION_JURADO (justo después de la votación popular).
@@ -33,6 +33,8 @@ import java.util.stream.Collectors;
  *  - Quien marca no puede elegir su propio jersey (si lo tiene), igual que no puede votárselo.
  *  - Se pueden cambiar de opinión mientras dure la fase: se vuelve a marcar otro jersey
  *    para esa categoría, o se quita el ganador.
+ *  - POPULAR solo se puede marcar si hay EMPATE en el primer puesto del voto popular, y solo
+ *    con uno de los jerseys empatados: el empate lo decide el jurado (ver RankingService.ganadorPopular).
  */
 @Service
 public class JuradoService {
@@ -56,7 +58,7 @@ public class JuradoService {
         this.reloj = reloj;
     }
 
-    /** Las cuatro categorías del jurado, cada una con el ganador elegido (o null). Se puede ver en cualquier fase. */
+    /** Las tres categorías del jurado, cada una con el ganador elegido (o null). Se puede ver en cualquier fase. */
     @Transactional(readOnly = true)
     public List<CategoriaJuradoResponse> categorias(Long juradoId) {
         Map<Categoria, Jersey> elegidos = ganadoresPorCategoria();
@@ -86,7 +88,6 @@ public class JuradoService {
     @Transactional
     public CategoriaJuradoResponse elegir(Long juradoId, Categoria categoria, Long jerseyId) {
         fases.exigir("elegir ganadores", Fase.DECISION_JURADO);
-        exigirDelJurado(categoria);
 
         Jersey jersey = jerseys.findById(jerseyId)
                 .filter(j -> j.getEstado() == EstadoJersey.APROBADO)
@@ -96,7 +97,9 @@ public class JuradoService {
             throw ApiException.peticionInvalida("JERSEY_PROPIO",
                     "No puedes elegir tu propio jersey. Que lo marque otro miembro del jurado");
         }
-        if (idGanadorPopular().map(jerseyId::equals).orElse(false)) {
+        if (categoria == Categoria.POPULAR) {
+            exigirEmpatadoEnCabeza(jerseyId);
+        } else if (idGanadorPopular().map(jerseyId::equals).orElse(false)) {
             throw ApiException.conflicto("YA_TIENE_PREMIO",
                     "Ese jersey ya ha ganado «" + Categoria.POPULAR.nombre() + "». Solo hay un premio por jersey");
         }
@@ -121,18 +124,26 @@ public class JuradoService {
                 aCandidato(jersey, juradoId, categoria));
     }
 
-    /** Deja la categoría sin ganador (por si se equivocaron y quieren ese jersey para otra). */
+    /**
+     * Deja la categoría sin ganador (por si se equivocaron y quieren ese jersey para otra).
+     * También vale para POPULAR: deshace el desempate que se había marcado.
+     */
     @Transactional
     public void quitar(Categoria categoria) {
         fases.exigir("cambiar los ganadores", Fase.DECISION_JURADO);
-        exigirDelJurado(categoria);
         ganadores.deleteById(categoria);
     }
 
-    private static void exigirDelJurado(Categoria categoria) {
-        if (!categoria.esDelJurado()) {
+    /** El premio popular solo lo decide el jurado si hay empate en cabeza, y entre los empatados. */
+    private void exigirEmpatadoEnCabeza(Long jerseyId) {
+        List<PosicionRanking> primeros = ranking.enCabeza();
+        if (primeros.size() < 2) {
             throw ApiException.peticionInvalida("CATEGORIA_NO_VALIDA",
-                    "El premio popular lo decide la votación, no el jurado");
+                    "El premio popular lo decide la votación. El jurado solo lo elige si hay empate en el primer puesto");
+        }
+        if (primeros.stream().noneMatch(p -> p.jerseyId().equals(jerseyId))) {
+            throw ApiException.peticionInvalida("NO_ESTA_EMPATADO",
+                    "Ese jersey no está empatado en el primer puesto del voto popular");
         }
     }
 

@@ -45,6 +45,8 @@ public final class AnalizadorSospechosos {
     /**
      * Con pocas puntuaciones, que dos papeletas coincidan puede ser casualidad.
      * Con el sistema 3-2-1, 3 votos = papeleta completa.
+     * Con un voto por persona (V11) ninguna papeleta llega a 3 votos, así que esta señal no salta:
+     * coincidir en un solo voto es normal. La que sirve es «mismo favorito» (por IP).
      */
     static final int MIN_VOTOS_PAPELETA = 3;
 
@@ -159,7 +161,7 @@ public final class AnalizadorSospechosos {
                 .filter(e -> e.getValue() >= MIN_MISMO_FAVORITO
                         && e.getValue() * 100 >= (long) PORCENTAJE_MISMO_FAVORITO * votantes.size())
                 .map(e -> e.getValue() + " de las " + votantes.size() + " cuentas que votaron desde esta IP "
-                        + "dieron " + PUNTOS_MAXIMOS + " puntos al jersey #" + e.getKey());
+                        + "eligieron el jersey #" + e.getKey());
     }
 
     /** El mayor número de instantes que caben a la vez dentro de VENTANA ("ventana deslizante"). */

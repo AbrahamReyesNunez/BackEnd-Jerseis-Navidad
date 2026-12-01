@@ -1,7 +1,6 @@
 package com.jerseys.backend.admin;
 
 import com.jerseys.backend.admin.AdminDtos.CambiarActivoRequest;
-import com.jerseys.backend.admin.AdminDtos.CambiarRolRequest;
 import com.jerseys.backend.admin.AdminDtos.UsuarioAdminResponse;
 import com.jerseys.backend.admin.SospechososDtos.PanelSospechososResponse;
 import com.jerseys.backend.auth.dto.AuthDtos.MensajeResponse;
@@ -83,15 +82,12 @@ public class AdminController {
         return adminUsuarios.buscar(buscar);
     }
 
-    @PatchMapping("/usuarios/{id}/rol")
-    @Operation(summary = "Cambia el rol (p. ej. {\"rol\":\"JURADO\"} para nombrar a alguien del jurado)")
-    public UsuarioAdminResponse cambiarRol(@AuthenticationPrincipal UsuarioActual yo, @PathVariable Long id,
-                                           @Valid @RequestBody CambiarRolRequest peticion) {
-        return adminUsuarios.cambiarRol(yo.id(), id, peticion.rol());
-    }
+    // Ya no hay «cambiar rol» (PATCH /usuarios/{id}/rol): solo servía para nombrar jurado, y el jurado no tiene
+    // cuenta. Así tampoco se pueden crear más admins por la API: la cuenta de administración es única.
 
     @PatchMapping("/usuarios/{id}/activo")
-    @Operation(summary = "Bloquea (activo=false) o desbloquea una cuenta")
+    @Operation(summary = "Bloquea (activo=false) o desbloquea una cuenta. La sesión de una cuenta bloqueada deja "
+            + "de valer al momento. No vale para tu propia cuenta ni para una cuenta borrada")
     public UsuarioAdminResponse cambiarActivo(@AuthenticationPrincipal UsuarioActual yo, @PathVariable Long id,
                                               @Valid @RequestBody CambiarActivoRequest peticion) {
         return adminUsuarios.cambiarActivo(yo.id(), id, peticion.activo());
@@ -132,7 +128,7 @@ public class AdminController {
 
     @GetMapping("/sospechosos")
     @Operation(summary = "Señales de trampa: ráfagas de registros o votos desde una IP, cuentas de una IP "
-            + "que dan 3 puntos al mismo jersey y papeletas idénticas. Son pistas, no pruebas: revisa cada caso")
+            + "que votan al mismo jersey y papeletas idénticas. Son pistas, no pruebas: revisa cada caso")
     public PanelSospechososResponse sospechosos() {
         return panelSospechosos.analizar();
     }

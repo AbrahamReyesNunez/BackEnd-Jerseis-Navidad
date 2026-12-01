@@ -74,7 +74,7 @@ if (!respuesta.ok) {
   alert(datos.mensaje);              // p. ej. "Email o contraseña incorrectos"
 } else {
   sessionStorage.setItem("token", datos.token);
-  sessionStorage.setItem("rol", datos.usuario.rol);   // USUARIO | JURADO | ADMIN
+  sessionStorage.setItem("rol", datos.usuario.rol);   // USUARIO | ADMIN
 }
 ```
 
@@ -238,13 +238,13 @@ const mios = await (await fetch("/api/votos/mios", { headers: h })).json();
 
 Si `puntos` está vacío, enseñad "Ya has votado". Si no, que reparta **exactamente esos puntos** con el mismo `POST /api/votos` de arriba, a jerseys que no haya votado ya. Si elige el jersey cuyo voto le anularon: `400 JERSEY_YA_VOTADO`.
 
-**Jurado** (solo rol `JURADO`). Votan en el voto popular de arriba como todo el mundo. Después, en la fase `DECISION_JURADO`, se reúnen **en persona**, lo hablan y uno de ellos marca en la web el ganador de cada una de las 4 categorías:
+**Jurado** (solo rol `ADMIN`). El jurado no tiene cuenta: en la fase `DECISION_JURADO` se reúne **en persona**, lo habla y el **admin** marca en la web el ganador de cada una de las 3 categorías (y, si hay empate en el popular, también `POPULAR` entre los empatados):
 
 ```js
 const h = { "Content-Type": "application/json", Authorization: "Bearer " + token };
 
-// Las 4 categorías y el ganador elegido en cada una (ganador: null si aún no):
-// [{ categoria: "DIVERTIDO", nombre: "El más divertido", descripcion, ganador: { id, imagenUrl, ... } | null }, ...]
+// Las 3 categorías y el ganador elegido en cada una (ganador: null si aún no):
+// [{ categoria: "NAVIDENO", nombre: "El más navideño", descripcion, ganador: { id, imagenUrl, ... } | null }, ...]
 const categorias = await (await fetch("/api/jurado/categorias", { headers: h })).json();
 
 // Los jerseys entre los que elegir. El ganador del voto popular NO sale (un jersey, un premio).
@@ -254,12 +254,12 @@ const categorias = await (await fetch("/api/jurado/categorias", { headers: h }))
 const jerseys = await (await fetch("/api/jurado/jerseys", { headers: h })).json();
 
 // Marcar el ganador de una categoría (si ya había uno, lo sustituye)
-await fetch("/api/jurado/ganadores/DIVERTIDO", {   // DIVERTIDO | ORIGINAL | NAVIDENO | EXTRAVAGANTE
+await fetch("/api/jurado/ganadores/NAVIDENO", {    // NAVIDENO | ORIGINAL | EXTRAVAGANTE (POPULAR solo si hay empate)
   method: "PUT", headers: h, body: JSON.stringify({ jerseyId: 12 }),
 });
 
 // Quitar el ganador de una categoría (por si se equivocan y quieren ese jersey para otra)
-await fetch("/api/jurado/ganadores/DIVERTIDO", { method: "DELETE", headers: h });
+await fetch("/api/jurado/ganadores/NAVIDENO", { method: "DELETE", headers: h });
 ```
 
 Errores posibles al marcar: `YA_TIENE_PREMIO` (409, ya ganó el popular u otra categoría), `JERSEY_PROPIO` (400), `FASE_INCORRECTA` (403, fuera de la fase del jurado).
@@ -337,7 +337,7 @@ SeguridadConfig ...... ¿esta ruta es pública? ¿necesita login? ¿necesita un 
 VotoController ....... convierte el JSON en un objeto Java y lo valida (@Valid)
    │
    ▼
-VotoService .......... aplica las REGLAS: fase correcta, no votarse, puntos 3-2-1...
+VotoService .......... aplica las REGLAS: fase correcta, no votarse, un voto por persona...
    │
    ▼
 VotoRepository ....... guarda en la base de datos
@@ -407,7 +407,7 @@ Un método marcado con `@Transactional` es **todo o nada**: si falla a mitad, se
 - **Roles:** las reglas están en `SeguridadConfig`:
   - `/api/admin/**` → solo `ADMIN`
   - `/api/ranking` → solo `ADMIN`: es el único que ve los votos y los puntos
-  - `/api/jurado/**` → solo `JURADO`
+  - `/api/jurado/**` → solo `ADMIN` (marca lo que decide el jurado en persona)
   - el resto de `/api/**` → cualquier usuario logueado, salvo las rutas públicas (registro, login, login con Google, fase y resultados).
 - **IPs:** se guardan como HMAC (un hash con clave secreta), no en claro.
 - **Secretos:** las claves y contraseñas van en **variables de entorno**, nunca en el código ni en Git.
@@ -425,7 +425,7 @@ src/main/java/com/jerseys/backend/
 ├── fase/        fechas del concurso y cálculo de la fase actual
 ├── jersey/      subir jersey, listar, eliminar
 ├── imagen/      procesar fotos, validadores (caras, NSFW), almacén local/FTP
-├── voto/        voto popular 3-2-1 y sus reglas
+├── voto/        voto popular (un voto por persona) y sus reglas
 ├── ranking/     clasificación del voto popular con puntos (solo admin)
 ├── premio/      categorías, ganadores que elige el jurado y resultados
 ├── cuenta/      cambiar la contraseña y borrar la cuenta
@@ -604,7 +604,7 @@ Ejemplo: "los jerseys tienen un título".
 | ~~Límite de peticiones por IP~~ ✅ | `seguridad/LimitadorPeticiones` | Hecho. Login, registro y reenvío del correo; error `DEMASIADAS_PETICIONES` (429). Límites en `app.limites.*` |
 | ~~Panel de sospechosos~~ ✅ | `admin/AnalizadorSospechosos` | Hecho. `GET /api/admin/sospechosos`: ráfagas de registros/votos por IP, mismo favorito y papeletas idénticas. Falta la pantalla en el front |
 | Almacén SFTP | nuevo `imagen/AlmacenSftp.java` | Solo si ASIR monta SFTP en vez de FTP/FTPS |
-| ~~Decidir el sistema de votación~~ ✅ | `voto/VotoService` | Hecho. Sistema 3-2-1 (migración `V2__votacion_3_2_1.sql`) |
+| ~~Decidir el sistema de votación~~ ✅ | `voto/VotoService` | Hecho. Un voto por persona; empate en cabeza lo decide el jurado (migración `V11__un_voto_por_persona.sql`; antes 3-2-1, V2) |
 | Despliegue | con ASIR | VPS + Docker + túnel de Cloudflare: ver sección 11 |
 
 ### Cambios respecto al documento de diseño
@@ -612,11 +612,15 @@ Ejemplo: "los jerseys tienen un título".
 - **Verificación de email:** `GET /api/auth/verificar?token=…` activa la cuenta y **redirige** a `/verificacion.html?resultado=ok|caducado|invalido`. El front debe crear esa página.
 - **Eliminar jersey:** es `POST /api/admin/jerseys/{id}/eliminar` con `{"motivo": "…"}` (no `DELETE`), porque lleva un cuerpo con el motivo.
 - **Fases nuevas:** `PREPARACION` (antes de que empiece la subida o mientras el admin no ha puesto fechas), `DECISION_JURADO`, `ESPERA_RESULTADOS` y `RESULTADOS` (sustituye a `CERRADO`). Calendario: subida del 6 al 10 de diciembre, votación del 10 al 13, jurado del 13 al 14 y resultados el 16, siempre a las 12:00. Dos fechas nuevas en la configuración: `finJurado` y `publicacionResultados` (migración `V6__jurado_elige_ganadores.sql`).
-- **Sistema de votación 3-2-1:** cada usuario da 3 puntos a un jersey, 2 a otro y 1 a otro (antes era 6-5-4-3-2-1). Desempate en el ranking: más votos de 3, luego de 2, luego de 1.
+- **Un voto por persona** (sustituye al 3-2-1; migración `V11__un_voto_por_persona.sql`): cada usuario vota UN jersey (no el suyo) con `POST /api/votos` `{"votos":[{"jerseyId":12,"puntos":1}]}`. `VotoService.MAX_VOTOS = 1` y la BD solo admite `puntos = 1`. `GET /api/votos/pendientes` devuelve `[1]` si aún puede votar (o le anularon el voto) y `[]` si ya votó. Si te anulan el voto, puedes votar a otro jersey (no al mismo).
+- **Empate en el voto popular → lo decide el jurado.** Si varios jerseys comparten el primer puesto, no hay ganador popular automático: el jurado lo decide en persona y el **admin** lo marca con `PUT /api/jurado/ganadores/POPULAR` `{"jerseyId": …}` (solo entre los empatados; si no, `400 NO_ESTA_EMPATADO`; sin empate, `400 CATEGORIA_NO_VALIDA`). Se guarda en `ganadores_categoria` con `categoria = 'POPULAR'` (V11). Ver `RankingService.ganadorPopular` y `enCabeza`.
+- **El jurado no tiene cuenta:** decide en persona y el **admin** publica las decisiones. `/api/jurado/**` es solo para el `ADMIN`. **Ya no existe el rol `JURADO`** (migración `V13__sin_rol_jurado.sql`, que pasa a `USUARIO` las cuentas que lo tuvieran) ni `PATCH /api/admin/usuarios/{id}/rol`: así tampoco se pueden crear más admins por la API.
+- **Galería pública:** `GET /api/jerseys` ya no pide sesión (desde la fase `VOTACION`; anónima: solo nº y fotos, `esPropio` siempre `false` sin sesión). Para votar sigue haciendo falta entrar.
+- ~~**Sistema de votación 3-2-1:** cada usuario da 3 puntos a un jersey, 2 a otro y 1 a otro (antes era 6-5-4-3-2-1). Desempate en el ranking: más votos de 3, luego de 2, luego de 1.~~ Sustituido por «Un voto por persona» (V11).
 - **Sin mínimo de participantes:** si hay menos de 3 jerseys ajenos, se reparten solo las puntuaciones más altas (con 2 jerseys: 3 y 2; con 1: solo el 3).
 - **Volver a votar si te anulan un voto:** durante la votación, se pueden volver a dar los puntos anulados a otro jersey (`GET /api/votos/pendientes` dice cuáles). Los votos anulados se quedan en la BD para que el admin los vea; los índices únicos de `votos` solo cuentan los no anulados (migración `V9__volver_a_votar.sql`).
 - **Un jersey por persona** (se probó con 3 y al final se quedó en 1; cada jersey con una o dos fotos). Los eliminados por el admin no cuentan: si te retiran el tuyo, puedes subir otro. Si ya tienes uno: `409 LIMITE_DE_JERSEYS`. El límite es `JerseyService.MAX_JERSEYS_POR_USUARIO`. `GET /api/jerseys/mios` devuelve `{ maximo, activos, jerseys: [...] }`: el activo y los eliminados, con su motivo (lista vacía si no hay ninguno). La migración `V3__tres_jerseys_por_usuario.sql` quitó el índice único de la BD; ahora el límite lo controla `JerseyService`, que bloquea al usuario mientras sube para que un doble clic no cuele dos.
-- **Rol `JURADO` y 5 premios** (bases, apartado 5). `POPULAR` lo decide el voto popular, en el que el jurado vota como uno más. `DIVERTIDO`, `ORIGINAL`, `NAVIDENO` y `EXTRAVAGANTE` los decide el jurado reunido en persona: no votan con puntos, marcan directamente el ganador de cada categoría (`/api/jurado/**`, ver "Jurado" en la sección 2). Al principio el jurado votaba 3-2-1 en cada categoría (migración V4); se cambió en V6, que borra esos votos y la columna `votos.categoria` y crea la tabla `ganadores_categoria`. El admin nombra jurado con `PATCH /api/admin/usuarios/{id}/rol` `{"rol":"JURADO"}`.
+- **4 premios, como en las bases** (apartado 5; migración `V12__premios_como_las_bases.sql`): `POPULAR`, `NAVIDENO`, `ORIGINAL` («El más creativo u original») y `EXTRAVAGANTE`. Se quitó `DIVERTIDO`, que no estaba en las bases. Antes: `POPULAR` lo decide el voto popular, en el que el jurado vota como uno más. `DIVERTIDO`, `ORIGINAL`, `NAVIDENO` y `EXTRAVAGANTE` los decide el jurado reunido en persona: no votan con puntos, marcan directamente el ganador de cada categoría (`/api/jurado/**`, ver "Jurado" en la sección 2). Al principio el jurado votaba 3-2-1 en cada categoría (migración V4); se cambió en V6, que borra esos votos y la columna `votos.categoria` y crea la tabla `ganadores_categoria`. (El admin nombraba jurado con `PATCH /api/admin/usuarios/{id}/rol`; se quitó en V13.)
 - **Un jersey, un premio:** el ganador popular no aparece para el jurado y un jersey no puede ganar dos categorías (`409 YA_TIENE_PREMIO`; la BD también lo impide con `UNIQUE (jersey_id)`). Quien marca no puede elegir su propio jersey (`JERSEY_PROPIO`).
 - **Sin rol `PROFESOR`:** solo el `ADMIN` ve los votos y el ranking. Los que fueran profesores pasan a `USUARIO` (migración V6). Los ganadores, sin puntos, se publican para todos en `GET /api/resultados` a partir del 16.
 - **Dos fotos por jersey:** delante (`foto`, obligatoria) y detrás (`fotoTrasera`, opcional). Las dos pasan las mismas comprobaciones (formato, caras, contenido inapropiado); si una falla no se guarda ninguna. Las respuestas traen `imagenTraseraUrl` (`null` si no hay). Columna `jerseys.imagen_trasera_nombre` (migración `V5__foto_trasera_y_mayor_18.sql`).

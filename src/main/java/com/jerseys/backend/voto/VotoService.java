@@ -10,6 +10,7 @@ import com.jerseys.backend.jersey.EstadoJersey;
 import com.jerseys.backend.jersey.Jersey;
 import com.jerseys.backend.jersey.JerseyRepository;
 import com.jerseys.backend.jersey.JerseyService;
+import com.jerseys.backend.usuario.Rol;
 import com.jerseys.backend.usuario.Usuario;
 import com.jerseys.backend.usuario.UsuarioRepository;
 import com.jerseys.backend.voto.VotoDtos.MiVotoResponse;
@@ -29,30 +30,28 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 /**
- * Reglas del voto popular (sistema 3-2-1, decidido por la clase):
+ * Reglas del voto popular: UN VOTO POR PERSONA (cada voto vale 1 punto). Antes era 3-2-1;
+ * se cambió en la migración V11, antes de que empezara la votación.
  *  - Solo en fase VOTACION, y una única vez por usuario (no se puede rectificar).
- *  - Se reparten de golpe 3 puntos a un jersey, 2 a otro y 1 a otro (jerseys distintos).
- *  - No se puede votar ninguno de tus jerseys.
- *  - Si hay menos de 3 jerseys ajenos, se reparten solo las puntuaciones más altas
- *    (con 2 jerseys: 3 y 2; con 1 jersey: solo el 3).
- *  - Si te ANULAN un voto (el admin, o porque se retira el jersey), puedes volver a dar esos
- *    puntos a otro jersey mientras dure la votación. Los votos que siguen contando no se tocan,
- *    y no puedes volver a votar el jersey cuyo voto te anularon.
+ *  - Se vota un solo jersey, y no puede ser uno de los tuyos.
+ *  - Si te ANULAN el voto (el admin, o porque se retira el jersey), puedes volver a votar a otro
+ *    jersey mientras dure la votación. No puedes volver a votar el jersey cuyo voto te anularon.
+ *  - Si hay empate en el primer puesto, lo decide el jurado (ver RankingService.ganadorPopular).
  *
- * Las dos situaciones (votar por primera vez y volver a votar) son la misma regla: hay que
- * repartir los "puntos pendientes" (ver papeleta()). La primera vez, los pendientes son 3, 2 y 1.
+ * El código sigue siendo general (reparte los "puntos pendientes", ver papeleta()): con
+ * MAX_VOTOS = 1, los pendientes son [1] si aún no has votado (o te anularon el voto) y [] si ya votaste.
  *
- * El jurado también vota aquí, como uno más, y su voto cuenta igual. Sus cuatro categorías
- * no se votan con puntos: el jurado elige el ganador de cada una (ver premio/JuradoService).
+ * El jurado también vota aquí, como uno más, y su voto cuenta igual. Sus tres categorías
+ * no se votan: el jurado elige el ganador de cada una (ver premio/JuradoService).
  *
  * Para cambiar el número de puntos basta con MAX_VOTOS, pero hay que acompañarlo de una
- * migración de Flyway que cambie la restricción CHECK de la tabla votos (ver V2).
+ * migración de Flyway que cambie la restricción CHECK de la tabla votos (ver V2 y V11).
  */
 @Service
 public class VotoService {
 
-    /** Cuántos votos reparte cada usuario y, a la vez, la puntuación más alta (3 → 3, 2, 1). */
-    public static final int MAX_VOTOS = 3;
+    /** Cuántos votos da cada usuario y, a la vez, la puntuación más alta. 1 = un voto por persona. */
+    public static final int MAX_VOTOS = 1;
 
     private final VotoRepository votos;
     private final JerseyRepository jerseys;
@@ -106,10 +105,13 @@ public class VotoService {
         return new Papeleta(!suyos.isEmpty(), candidatos, yaVotados, pendientes);
     }
 
-    /** Puntos que le quedan por repartir (vacío si ya ha votado o no está abierta la votación). Para el front. */
+    /**
+     * Puntos que le quedan por repartir (vacío si ya ha votado, no está abierta la votación o es el
+     * admin, que no vota). Para el front.
+     */
     @Transactional(readOnly = true)
     public List<Integer> puntosPendientes(Long usuarioId) {
-        if (fases.faseActual() != Fase.VOTACION) {
+        if (fases.faseActual() != Fase.VOTACION || esAdmin(usuarioId)) {
             return List.of();
         }
         return papeleta(usuarioId).puntosPendientes();
@@ -117,11 +119,16 @@ public class VotoService {
 
     /**
      * Comprueba y guarda los votos de un usuario: la papeleta entera la primera vez, o los puntos que
-     * le anularon si vuelve a votar. Lo puede hacer cualquiera (también el jurado).
+     * le anularon si vuelve a votar. Lo puede hacer cualquiera (también el jurado) MENOS el admin:
+     * la cuenta de administración no participa en el concurso (ADMIN_NO_PARTICIPA, 403).
      */
     @Transactional
     public List<MiVotoResponse> votar(Long usuarioId, List<VotoItem> items, DatosCliente cliente) {
         fases.exigir("votar", Fase.VOTACION);
+        if (esAdmin(usuarioId)) {
+            throw ApiException.prohibido("ADMIN_NO_PARTICIPA",
+                    "La cuenta de administración no participa en el concurso: no puede votar");
+        }
         Papeleta papeleta = papeleta(usuarioId);
         List<Integer> pendientes = papeleta.puntosPendientes();
         if (pendientes.isEmpty()) {
@@ -131,8 +138,9 @@ public class VotoService {
         }
         String puntosTexto = pendientes.stream().map(String::valueOf).collect(Collectors.joining(", "));
         if (items.size() != pendientes.size()) {
-            throw ApiException.peticionInvalida("NUMERO_DE_VOTOS_INCORRECTO", "Tienes que repartir exactamente "
-                    + pendientes.size() + (pendientes.size() == 1 ? " voto" : " votos") + " (" + puntosTexto + ")");
+            throw ApiException.peticionInvalida("NUMERO_DE_VOTOS_INCORRECTO", pendientes.size() == 1
+                    ? "Solo puedes votar a un jersey"
+                    : "Tienes que repartir exactamente " + pendientes.size() + " votos (" + puntosTexto + ")");
         }
 
         Set<Long> jerseysDeEstaPapeleta = new HashSet<>();
@@ -164,6 +172,11 @@ public class VotoService {
         votos.saveAllAndFlush(nuevos);
 
         return nuevos.stream().map(this::aMiVoto).toList();
+    }
+
+    /** La cuenta de administración no participa en el concurso: ni vota ni presenta jersey. */
+    private boolean esAdmin(Long usuarioId) {
+        return usuarios.findById(usuarioId).map(u -> u.getRol() == Rol.ADMIN).orElse(false);
     }
 
     private ApiException porQueNoSePuedeVotar(Long usuarioId, Long jerseyId, Papeleta papeleta) {

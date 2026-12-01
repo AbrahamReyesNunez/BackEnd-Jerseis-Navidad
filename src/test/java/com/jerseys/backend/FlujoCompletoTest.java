@@ -5,6 +5,7 @@ import com.jerseys.backend.auth.TokenVerificacionRepository;
 import com.jerseys.backend.aviso.AvisosService;
 import com.jerseys.backend.correo.CorreoService;
 import com.jerseys.backend.correo.CorreoService.Destinatario;
+import com.jerseys.backend.voto.VotoService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -46,7 +47,6 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
-import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
@@ -175,16 +175,27 @@ class FlujoCompletoTest {
         mvc.perform(get("/api/jerseys/mios").header("Authorization", "Bearer " + carla))
                 .andExpect(jsonPath("$.jerseys[0].imagenTraseraUrl").value(nullValue()));
 
+        // La cuenta de administración no participa: no puede presentar jersey
+        mvc.perform(multipart("/api/jerseys").file(fotoPng()).header("Authorization", "Bearer " + admin))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.codigo").value("ADMIN_NO_PARTICIPA"));
+
         // Si la foto de detrás no vale, no se guarda NADA (ni la de delante) y el mensaje dice cuál falla
         long archivosAntes = archivosSubidos();
         var traseraFalsa = new MockMultipartFile("fotoTrasera", "detras.png", "image/png", "no soy una imagen".getBytes());
-        mvc.perform(multipart("/api/jerseys").file(fotoPng()).file(traseraFalsa).header("Authorization", "Bearer " + admin))
+        mvc.perform(multipart("/api/jerseys").file(fotoPng()).file(traseraFalsa).header("Authorization", "Bearer " + beto))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.codigo").value("FORMATO_NO_VALIDO"))
                 .andExpect(jsonPath("$.mensaje").value("Foto de detrás: La foto debe ser JPG o PNG"));
-        mvc.perform(get("/api/jerseys/mios").header("Authorization", "Bearer " + admin))
+        mvc.perform(get("/api/jerseys/mios").header("Authorization", "Bearer " + beto))
                 .andExpect(jsonPath("$.activos").value(0));
         assertThat(archivosSubidos()).isEqualTo(archivosAntes);
+
+        // Un archivo que no es una imagen → 400
+        var falso = new MockMultipartFile("foto", "virus.png", "image/png", "no soy una imagen".getBytes());
+        mvc.perform(multipart("/api/jerseys").file(falso).header("Authorization", "Bearer " + beto))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.codigo").value("FORMATO_NO_VALIDO"));
 
         // Un solo jersey por persona: el segundo → 409
         long jerseyBetoRetirado = subirJersey(beto);
@@ -204,12 +215,6 @@ class FlujoCompletoTest {
                 .andExpect(jsonPath("$.jerseys.length()").value(2))
                 .andExpect(jsonPath("$.jerseys[?(@.estado == 'ELIMINADO')].motivoEliminacion").value("Foto borrosa"));
 
-        // Un archivo que no es una imagen → 400
-        var falso = new MockMultipartFile("foto", "virus.png", "image/png", "no soy una imagen".getBytes());
-        mvc.perform(multipart("/api/jerseys").file(falso).header("Authorization", "Bearer " + admin))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.codigo").value("FORMATO_NO_VALIDO"));
-
         // Todavía no se puede votar
         mvc.perform(get("/api/jerseys").header("Authorization", "Bearer " + ana))
                 .andExpect(status().isForbidden())
@@ -225,6 +230,9 @@ class FlujoCompletoTest {
         avisos.comprobar();
         verify(correo, times(1)).enviarVotacionAbierta(
                 argThat(incluye("ana@test.com", "beto@test.com", "carla@test.com")), any(), any());
+        // La cuenta de administración no participa: no le llegan los avisos del concurso
+        verify(correo).enviarVotacionAbierta(
+                argThat(lista -> lista.stream().noneMatch(d -> d.email().equals("admin@test.local"))), any(), any());
 
         MvcResult lista = mvc.perform(get("/api/jerseys").header("Authorization", "Bearer " + ana))
                 .andExpect(status().isOk())
@@ -235,42 +243,64 @@ class FlujoCompletoTest {
         List<String> traseras = JsonPath.read(lista.getResponse().getContentAsString(), "$[*].imagenTraseraUrl");
         assertThat(traseras).filteredOn(t -> t != null).hasSize(1);
 
+        // La galería es pública: sin sesión también se ve (anónima: nadie sale como «propio»)
+        MvcResult publica = mvc.perform(get("/api/jerseys"))
+                .andExpect(status().isOk())
+                .andReturn();
+        List<Boolean> propiosSinSesion = JsonPath.read(publica.getResponse().getContentAsString(), "$[*].esPropio");
+        assertThat(propiosSinSesion).hasSize(3).containsOnly(false);
+        // Pero para votar hay que entrar
+        mvc.perform(post("/api/votos").contentType(MediaType.APPLICATION_JSON).content(votos(Map.of(jerseyBeto, 1))))
+                .andExpect(status().isUnauthorized());
+
         // Votarse a sí misma → 400
         mvc.perform(post("/api/votos").header("Authorization", "Bearer " + ana)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(votos(Map.of(jerseyAna, 3, jerseyBeto, 2))))
+                        .content(votos(Map.of(jerseyAna, 1))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.codigo").value("VOTO_PROPIO"));
 
-        // Más de 3 puntos (el sistema antiguo 6-5-4...) → 400
+        // Más de 1 punto (el sistema antiguo 3-2-1) → 400
         mvc.perform(post("/api/votos").header("Authorization", "Bearer " + ana)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(votos(Map.of(jerseyBeto, 6, jerseyCarla, 5))))
+                        .content(votos(Map.of(jerseyBeto, 3))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.codigo").value("DATOS_INVALIDOS"));
 
-        // Con 2 jerseys ajenos solo se puede repartir 3 y 2: el 1 sobra
+        // Un voto por persona: dos votos a la vez → 400
         mvc.perform(post("/api/votos").header("Authorization", "Bearer " + beto)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(votos(Map.of(jerseyAna, 2, jerseyCarla, 1))))
+                        .content(votos(Map.of(jerseyAna, 1, jerseyCarla, 1))))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.codigo").value("PUNTOS_INCORRECTOS"));
+                .andExpect(jsonPath("$.codigo").value("NUMERO_DE_VOTOS_INCORRECTO"))
+                .andExpect(jsonPath("$.mensaje").value("Solo puedes votar a un jersey"));
 
+        mvc.perform(get("/api/votos/pendientes").header("Authorization", "Bearer " + ana))
+                .andExpect(jsonPath("$.puntos", contains(1)));
         mvc.perform(post("/api/votos").header("Authorization", "Bearer " + ana)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(votos(Map.of(jerseyBeto, 3, jerseyCarla, 2))))
+                        .content(votos(Map.of(jerseyBeto, 1))))
                 .andExpect(status().isCreated());
+
+        // El admin no participa: no vota, y no le queda nada por repartir
+        mvc.perform(post("/api/votos").header("Authorization", "Bearer " + admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(votos(Map.of(jerseyBeto, 1))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.codigo").value("ADMIN_NO_PARTICIPA"));
+        mvc.perform(get("/api/votos/pendientes").header("Authorization", "Bearer " + admin))
+                .andExpect(jsonPath("$.puntos").isEmpty());
 
         // Votar otra vez → 409
         mvc.perform(post("/api/votos").header("Authorization", "Bearer " + ana)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(votos(Map.of(jerseyBeto, 3, jerseyCarla, 2))))
+                        .content(votos(Map.of(jerseyCarla, 1))))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.codigo").value("YA_HAS_VOTADO"));
 
         mvc.perform(post("/api/votos").header("Authorization", "Bearer " + carla)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(votos(Map.of(jerseyBeto, 3, jerseyAna, 2))))
+                        .content(votos(Map.of(jerseyBeto, 1))))
                 .andExpect(status().isCreated());
 
         // En votación el admin ya no puede eliminar fotos
@@ -284,12 +314,12 @@ class FlujoCompletoTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.codigo").value("SIN_PERMISO"));
 
-        // El admin sí: el jersey de Beto gana el popular con 6 puntos (3 + 3)
+        // El admin sí: el jersey de Beto gana el popular con 2 votos (Ana y Carla)
         mvc.perform(get("/api/ranking").header("Authorization", "Bearer " + admin))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(3))
                 .andExpect(jsonPath("$[0].jerseyId").value(jerseyBeto))
-                .andExpect(jsonPath("$[0].puntos").value(6))
+                .andExpect(jsonPath("$[0].puntos").value(2))
                 .andExpect(jsonPath("$[0].autor").value("Beto"));
         mvc.perform(get("/api/admin/jerseys").param("estado", "NOEXISTE").header("Authorization", "Bearer " + admin))
                 .andExpect(status().isBadRequest())
@@ -311,30 +341,21 @@ class FlujoCompletoTest {
         mvc.perform(get("/api/jurado/categorias").header("Authorization", "Bearer " + ana))
                 .andExpect(status().isForbidden());
 
-        // El admin nombra jurado a Carla (que ya ha votado en el popular, como cualquiera).
-        // El rol se lee de la BD en cada petición: su token sirve sin volver a entrar.
+        // El jurado decide en persona y no tiene cuenta: lo que decide lo marca el admin.
+        // Ya no hay rol JURADO ni «cambiar rol» (así tampoco se pueden crear más admins por la API)
         mvc.perform(patch("/api/admin/usuarios/" + idDe(carla) + "/rol").header("Authorization", "Bearer " + admin)
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"rol\":\"JURADO\"}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.rol").value("JURADO"));
-        // El rol PROFESOR ya no existe
-        mvc.perform(patch("/api/admin/usuarios/" + idDe(beto) + "/rol").header("Authorization", "Bearer " + admin)
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"rol\":\"PROFESOR\"}"))
-                .andExpect(status().isBadRequest());
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"rol\":\"ADMIN\"}"))
+                .andExpect(status().is4xxClientError());
 
-        // El jurado tampoco ve el ranking
-        mvc.perform(get("/api/ranking").header("Authorization", "Bearer " + carla))
-                .andExpect(status().isForbidden());
-
-        mvc.perform(get("/api/jurado/categorias").header("Authorization", "Bearer " + carla))
+        mvc.perform(get("/api/jurado/categorias").header("Authorization", "Bearer " + admin))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(4))
-                .andExpect(jsonPath("$[0].categoria").value("DIVERTIDO"))
-                .andExpect(jsonPath("$[0].nombre").value("El más divertido"))
+                .andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$[0].categoria").value("NAVIDENO"))
+                .andExpect(jsonPath("$[0].nombre").value("El más navideño"))
                 .andExpect(jsonPath("$[0].ganador").value(nullValue()));
 
         // Mientras dura la votación todavía no puede elegir ganadores
-        mvc.perform(elegirGanador(carla, "DIVERTIDO", jerseyAna))
+        mvc.perform(elegirGanador(admin, "NAVIDENO", jerseyAna))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.codigo").value("FASE_INCORRECTA"));
         // Y los resultados aún no son públicos
@@ -355,7 +376,7 @@ class FlujoCompletoTest {
         // Ya no se puede votar, y el admin ya no puede anular votos (cambiaría el ganador popular)
         mvc.perform(post("/api/votos").header("Authorization", "Bearer " + beto)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(votos(Map.of(jerseyAna, 3, jerseyCarla, 2))))
+                        .content(votos(Map.of(jerseyAna, 1))))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.codigo").value("FASE_INCORRECTA"));
         MvcResult todosLosVotos = mvc.perform(get("/api/admin/votos").header("Authorization", "Bearer " + admin))
@@ -365,50 +386,45 @@ class FlujoCompletoTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.codigo").value("FASE_INCORRECTA"));
 
-        // El jurado ve todos los jerseys menos el del ganador popular (Beto)
-        MvcResult candidatos = mvc.perform(get("/api/jurado/jerseys").header("Authorization", "Bearer " + carla))
+        // Para elegir salen todos los jerseys menos el del ganador popular (Beto)
+        MvcResult candidatos = mvc.perform(get("/api/jurado/jerseys").header("Authorization", "Bearer " + admin))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2))
-                .andExpect(jsonPath("$[?(@.id == " + jerseyCarla + ")].esPropio").value(true))
                 .andReturn();
         List<Number> idsCandidatos = JsonPath.read(candidatos.getResponse().getContentAsString(), "$[*].id");
         assertThat(idsCandidatos).extracting(Number::longValue).containsExactlyInAnyOrder(jerseyAna, jerseyCarla);
 
         // El ganador popular no puede ganar otro premio, aunque se mande a mano
-        mvc.perform(elegirGanador(carla, "DIVERTIDO", jerseyBeto))
+        mvc.perform(elegirGanador(admin, "NAVIDENO", jerseyBeto))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.codigo").value("YA_TIENE_PREMIO"));
-        // Carla no puede elegir su propio jersey
-        mvc.perform(elegirGanador(carla, "DIVERTIDO", jerseyCarla))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.codigo").value("JERSEY_PROPIO"));
-        // El premio popular no lo decide el jurado
-        mvc.perform(elegirGanador(carla, "POPULAR", jerseyAna))
+        // El premio popular no lo decide el jurado (aquí no hay empate: Beto ganó claramente)
+        mvc.perform(elegirGanador(admin, "POPULAR", jerseyAna))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.codigo").value("CATEGORIA_NO_VALIDA"));
 
-        mvc.perform(elegirGanador(carla, "DIVERTIDO", jerseyAna))
+        mvc.perform(elegirGanador(admin, "NAVIDENO", jerseyAna))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.categoria").value("DIVERTIDO"))
+                .andExpect(jsonPath("$.categoria").value("NAVIDENO"))
                 .andExpect(jsonPath("$.ganador.id").value(jerseyAna));
 
-        // Un jersey, un premio: Ana ya ha ganado «El más divertido»
-        mvc.perform(elegirGanador(carla, "ORIGINAL", jerseyAna))
+        // Un jersey, un premio: Ana ya ha ganado «El más navideño»
+        mvc.perform(elegirGanador(admin, "ORIGINAL", jerseyAna))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.codigo").value("YA_TIENE_PREMIO"))
-                .andExpect(jsonPath("$.mensaje").value("Ese jersey ya ha ganado «El más divertido». "
+                .andExpect(jsonPath("$.mensaje").value("Ese jersey ya ha ganado «El más navideño». "
                         + "Solo hay un premio por jersey"));
 
-        // Cambian de opinión: quitan el de «Divertido» y se lo dan en «Original»
-        mvc.perform(delete("/api/jurado/ganadores/DIVERTIDO").header("Authorization", "Bearer " + carla))
+        // Cambian de opinión: quitan el de «Navideño» y se lo dan en «Original»
+        mvc.perform(delete("/api/jurado/ganadores/NAVIDENO").header("Authorization", "Bearer " + admin))
                 .andExpect(status().isNoContent());
-        mvc.perform(elegirGanador(carla, "ORIGINAL", jerseyAna)).andExpect(status().isOk());
+        mvc.perform(elegirGanador(admin, "ORIGINAL", jerseyAna)).andExpect(status().isOk());
 
-        mvc.perform(get("/api/jurado/jerseys").header("Authorization", "Bearer " + carla))
+        mvc.perform(get("/api/jurado/jerseys").header("Authorization", "Bearer " + admin))
                 .andExpect(jsonPath("$[?(@.id == " + jerseyAna + ")].ganadorDe").value("ORIGINAL"))
                 .andExpect(jsonPath("$[?(@.id == " + jerseyCarla + ")].ganadorDe").value(contains(nullValue())));
-        mvc.perform(get("/api/jurado/categorias").header("Authorization", "Bearer " + carla))
-                .andExpect(jsonPath("$[?(@.categoria == 'DIVERTIDO')].ganador").value(contains(nullValue())))
+        mvc.perform(get("/api/jurado/categorias").header("Authorization", "Bearer " + admin))
+                .andExpect(jsonPath("$[?(@.categoria == 'NAVIDENO')].ganador").value(contains(nullValue())))
                 .andExpect(jsonPath("$[?(@.categoria == 'ORIGINAL')].ganador.id").value((int) jerseyAna));
 
         // El admin puede revisar los resultados antes de publicarlos; el público todavía no
@@ -429,26 +445,26 @@ class FlujoCompletoTest {
         verify(correo).enviarResultados(argThat(incluye("ana@test.com", "beto@test.com", "carla@test.com")), any(),
                 argThat((Map<String, String> ganadores) ->
                         "El favorito del público".equals(ganadores.get("beto@test.com"))
-                                && "El más original".equals(ganadores.get("ana@test.com"))
+                                && "El más creativo u original".equals(ganadores.get("ana@test.com"))
                                 && !ganadores.containsKey("carla@test.com")),
                 any());
 
-        // El jurado ya no puede cambiar nada
-        mvc.perform(elegirGanador(carla, "NAVIDENO", jerseyAna))
+        // Pasada la fase del jurado ya no se puede cambiar nada
+        mvc.perform(elegirGanador(admin, "NAVIDENO", jerseyAna))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.codigo").value("FASE_INCORRECTA"));
 
         // Resultados públicos (sin iniciar sesión): quién ha ganado, sin puntos
         mvc.perform(get("/api/resultados"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.premios.length()").value(5))
+                .andExpect(jsonPath("$.premios.length()").value(4))
                 .andExpect(jsonPath("$.premios[0].categoria").value("POPULAR"))
                 .andExpect(jsonPath("$.premios[0].ganador.jerseyId").value(jerseyBeto))
                 .andExpect(jsonPath("$.premios[0].ganador.autor").value("Beto"))
                 .andExpect(jsonPath("$.premios[0].ganador.puntos").doesNotExist())
                 .andExpect(jsonPath("$.premios[?(@.categoria == 'ORIGINAL')].ganador.autor").value("Ana"))
                 // Categoría que el jurado dejó sin elegir: desierta
-                .andExpect(jsonPath("$.premios[?(@.categoria == 'DIVERTIDO')].ganador").value(contains(nullValue())));
+                .andExpect(jsonPath("$.premios[?(@.categoria == 'NAVIDENO')].ganador").value(contains(nullValue())));
 
         // ----- Ana borra su cuenta cuando ya se han dado los premios -----
         mvc.perform(borrarCuenta(ana, "no-es-esta"))
@@ -657,26 +673,38 @@ class FlujoCompletoTest {
         String kike = registrarVerificarYEntrarDesde(ip, "kike@test.com", "Kike");
         long jerseyGema = subirJersey(gema);
         long jerseyHugo = subirJersey(hugo);
-        long jerseyJavi = subirJersey(javi);
+        subirJersey(javi);
         long jerseyKike = subirJersey(kike);
 
         // ----- Votación -----
         cambiarFechas(admin, ahora.minus(3, ChronoUnit.HOURS), ahora.minus(2, ChronoUnit.HOURS),
                 ahora.minus(1, ChronoUnit.HOURS), ahora.plus(1, ChronoUnit.HOURS),
                 ahora.plus(2, ChronoUnit.HOURS), ahora.plus(3, ChronoUnit.HOURS));
-        votarEnEsteOrden(ines, ip, jerseyGema, jerseyHugo, jerseyJavi); // 3 a Gema, 2 a Hugo, 1 a Javi
-        votarEnEsteOrden(hugo, ip, jerseyGema);             // 3 a Gema
-        votarEnEsteOrden(gema, ip, jerseyHugo);             // 3 a Hugo
+        votarEnEsteOrden(ines, ip, jerseyGema);             // Ines vota a Gema
+        votarEnEsteOrden(hugo, ip, jerseyGema);             // Hugo vota a Gema
+        votarEnEsteOrden(gema, ip, jerseyHugo);             // Gema vota a Hugo
+        votarEnEsteOrden(javi, ip, jerseyKike);             // Javi vota a Kike
 
-        // El admin anula el voto de Ines a Hugo: a Ines le llega un correo
+        // El admin anula el voto de Javi a Kike: a Javi le llega un correo
         MvcResult todos = mvc.perform(get("/api/admin/votos").header("Authorization", "Bearer " + admin)).andReturn();
-        List<Number> votoInesAHugo = JsonPath.read(todos.getResponse().getContentAsString(),
-                "$[?(@.votanteEmail == 'ines@test.com' && @.jerseyId == " + jerseyHugo + ")].id");
-        mvc.perform(patch("/api/admin/votos/" + votoInesAHugo.get(0) + "/anular")
+        List<Number> votoJaviAKike = JsonPath.read(todos.getResponse().getContentAsString(),
+                "$[?(@.votanteEmail == 'javi@test.com' && @.jerseyId == " + jerseyKike + ")].id");
+        mvc.perform(patch("/api/admin/votos/" + votoJaviAKike.get(0) + "/anular")
                         .header("Authorization", "Bearer " + admin))
                 .andExpect(status().isNoContent());
-        verify(correo).enviarVotoAnulado(eq("ines@test.com"), eq("Ines"), eq(2),
+        verify(correo).enviarVotoAnulado(eq("javi@test.com"), eq("Javi"), eq(1),
                 argThat((String motivo) -> motivo.contains("organización")));
+
+        // Javi puede volver a votar, pero no al mismo jersey
+        mvc.perform(get("/api/votos/pendientes").header("Authorization", "Bearer " + javi))
+                .andExpect(jsonPath("$.puntos", contains(1)));
+        mvc.perform(post("/api/votos").with(desdeIp(ip)).header("Authorization", "Bearer " + javi)
+                        .contentType(MediaType.APPLICATION_JSON).content(votos(Map.of(jerseyKike, 1))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.codigo").value("JERSEY_YA_VOTADO"));
+        mvc.perform(post("/api/votos").with(desdeIp(ip)).header("Authorization", "Bearer " + javi)
+                        .contentType(MediaType.APPLICATION_JSON).content(votos(Map.of(jerseyHugo, 1))))
+                .andExpect(status().isCreated());
 
         // El admin no puede borrar su propia cuenta (os podríais quedar sin ningún admin)
         mvc.perform(borrarCuenta(admin, "admin12345", ip))
@@ -694,25 +722,20 @@ class FlujoCompletoTest {
         List<Number> enConcurso = JsonPath.read(lista.getResponse().getContentAsString(), "$[*].id");
         assertThat(enConcurso).extracting(Number::longValue).doesNotContain(jerseyGema).contains(jerseyHugo);
         // ...y a quienes lo habían votado les llega un correo: ese voto ya no cuenta
-        verify(correo).enviarVotoAnulado(eq("ines@test.com"), eq("Ines"), eq(3),
+        verify(correo).enviarVotoAnulado(eq("ines@test.com"), eq("Ines"), eq(1),
                 argThat((String motivo) -> motivo.contains("retirado")));
-        verify(correo).enviarVotoAnulado(eq("hugo@test.com"), eq("Hugo"), eq(3),
+        verify(correo).enviarVotoAnulado(eq("hugo@test.com"), eq("Hugo"), eq(1),
                 argThat((String motivo) -> motivo.contains("retirado")));
 
-        // ----- Ines vuelve a votar los puntos que le han anulado (los 3 de Gema y los 2 de Hugo) -----
+        // ----- Ines vuelve a votar: su voto a Gema ya no cuenta -----
         mvc.perform(get("/api/votos/pendientes").header("Authorization", "Bearer " + ines))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.puntos[0]").value(3));
-        // En "mis votos" ve cuáles le han anulado
+                .andExpect(jsonPath("$.puntos", contains(1)));
+        // En "mis votos" ve que se lo han anulado
         mvc.perform(get("/api/votos/mios").header("Authorization", "Bearer " + ines))
-                .andExpect(jsonPath("$[?(@.anulado == true)].puntos", containsInAnyOrder(3, 2)))
-                .andExpect(jsonPath("$[?(@.anulado == false)].jerseyId", contains((int) jerseyJavi)));
-        // No puede volver a votar el jersey cuyo voto le anularon
-        mvc.perform(post("/api/votos").with(desdeIp(ip)).header("Authorization", "Bearer " + ines)
-                        .contentType(MediaType.APPLICATION_JSON).content(papeletaDePendientes(ines, jerseyHugo)))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.codigo").value("JERSEY_YA_VOTADO"));
-        // Le da los 3 puntos a Kike
+                .andExpect(jsonPath("$[?(@.anulado == true)].jerseyId", contains((int) jerseyGema)))
+                .andExpect(jsonPath("$[?(@.anulado == false)]").isEmpty());
+        // Vota a Kike
         mvc.perform(post("/api/votos").with(desdeIp(ip)).header("Authorization", "Bearer " + ines)
                         .contentType(MediaType.APPLICATION_JSON).content(papeletaDePendientes(ines, jerseyKike)))
                 .andExpect(status().isCreated());
@@ -720,7 +743,7 @@ class FlujoCompletoTest {
                 .andReturn();
         List<Integer> puntosAKike = JsonPath.read(votosDeInes.getResponse().getContentAsString(),
                 "$[?(@.votanteEmail == 'ines@test.com' && @.jerseyId == " + jerseyKike + " && @.anulado == false)].puntos");
-        assertThat(puntosAKike).containsExactly(3);
+        assertThat(puntosAKike).containsExactly(1);
         // Ya no le queda nada por repartir
         mvc.perform(get("/api/votos/pendientes").header("Authorization", "Bearer " + ines))
                 .andExpect(jsonPath("$.puntos").isEmpty());
@@ -761,6 +784,86 @@ class FlujoCompletoTest {
     }
 
     @Test
+    void empateEnElPopularLoDecideElJuradoYLoMarcaElAdmin() throws Exception {
+        // Usuarios propios de este test, desde otra IP para no mezclarse con los demás tests
+        String ip = "192.0.2.70";
+        String admin = login("admin@test.local", "admin12345", ip);
+        Instant ahora = Instant.now();
+        cambiarFechas(admin, ahora.minus(1, ChronoUnit.HOURS), ahora.plus(1, ChronoUnit.HOURS),
+                ahora.plus(2, ChronoUnit.HOURS), ahora.plus(3, ChronoUnit.HOURS),
+                ahora.plus(4, ChronoUnit.HOURS), ahora.plus(5, ChronoUnit.HOURS));
+        String lola = registrarVerificarYEntrarDesde(ip, "lola@test.com", "Lola");
+        String mario = registrarVerificarYEntrarDesde(ip, "mario@test.com", "Mario");
+        String nora = registrarVerificarYEntrarDesde(ip, "nora@test.com", "Nora");
+        String oscar = registrarVerificarYEntrarDesde(ip, "oscar@test.com", "Oscar");
+        long jerseyLola = subirJersey(lola);
+        long jerseyMario = subirJersey(mario);
+        long jerseyNora = subirJersey(nora);
+
+        // ----- Votación: Lola y Mario empatan a 2 votos; Nora, 0 -----
+        cambiarFechas(admin, ahora.minus(3, ChronoUnit.HOURS), ahora.minus(2, ChronoUnit.HOURS),
+                ahora.minus(1, ChronoUnit.HOURS), ahora.plus(1, ChronoUnit.HOURS),
+                ahora.plus(2, ChronoUnit.HOURS), ahora.plus(3, ChronoUnit.HOURS));
+        votarEnEsteOrden(lola, ip, jerseyMario);
+        votarEnEsteOrden(nora, ip, jerseyMario);
+        votarEnEsteOrden(mario, ip, jerseyLola);
+        votarEnEsteOrden(oscar, ip, jerseyLola);
+
+        // ----- Decisión del jurado -----
+        cambiarFechas(admin, ahora.minus(4, ChronoUnit.HOURS), ahora.minus(3, ChronoUnit.HOURS),
+                ahora.minus(2, ChronoUnit.HOURS), ahora.minus(1, ChronoUnit.HOURS),
+                ahora.plus(1, ChronoUnit.HOURS), ahora.plus(2, ChronoUnit.HOURS));
+
+        // Con empate en cabeza no hay ganador popular hasta que lo decida el jurado
+        MvcResult ranking = mvc.perform(get("/api/ranking").header("Authorization", "Bearer " + admin)).andReturn();
+        List<Number> conDosVotos = JsonPath.read(ranking.getResponse().getContentAsString(), "$[?(@.puntos == 2)].jerseyId");
+        assertThat(conDosVotos).extracting(Number::longValue).containsExactlyInAnyOrder(jerseyLola, jerseyMario);
+        mvc.perform(get("/api/admin/resultados").header("Authorization", "Bearer " + admin))
+                .andExpect(jsonPath("$.premios[0].categoria").value("POPULAR"))
+                .andExpect(jsonPath("$.premios[0].ganador").value(nullValue()));
+
+        // Un usuario normal no puede marcarlo
+        mvc.perform(elegirGanador(lola, "POPULAR", jerseyMario)).andExpect(status().isForbidden());
+        // Solo se puede elegir entre los empatados
+        mvc.perform(elegirGanador(admin, "POPULAR", jerseyNora))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.codigo").value("NO_ESTA_EMPATADO"));
+
+        // El jurado decide en persona (no tiene cuenta) y el admin lo marca
+        mvc.perform(elegirGanador(admin, "POPULAR", jerseyMario))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.categoria").value("POPULAR"))
+                .andExpect(jsonPath("$.ganador.id").value(jerseyMario));
+        mvc.perform(get("/api/admin/resultados").header("Authorization", "Bearer " + admin))
+                .andExpect(jsonPath("$.premios[0].ganador.jerseyId").value(jerseyMario))
+                .andExpect(jsonPath("$.premios[0].ganador.autor").value("Mario"));
+        // El admin también marca las categorías del jurado. Mario ya tiene premio; Lola no
+        mvc.perform(elegirGanador(admin, "NAVIDENO", jerseyMario))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.codigo").value("YA_TIENE_PREMIO"));
+        // (puede haber jerseys de otros tests: se mira solo que Mario ya no sale y Lola sí)
+        mvc.perform(get("/api/jurado/jerseys").header("Authorization", "Bearer " + admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == " + jerseyMario + ")]").isEmpty())
+                .andExpect(jsonPath("$[?(@.id == " + jerseyLola + ")]").isNotEmpty());
+
+        // Cambian de opinión: se quita y vuelve a no haber ganador popular
+        mvc.perform(delete("/api/jurado/ganadores/POPULAR").header("Authorization", "Bearer " + admin))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/admin/resultados").header("Authorization", "Bearer " + admin))
+                .andExpect(jsonPath("$.premios[0].ganador").value(nullValue()));
+
+        // Limpieza: se dan de baja para que sus jerseys y votos no cuenten en los demás tests.
+        // En plena votación, porque después los jerseys se quedan (los premios ya están decididos).
+        cambiarFechas(admin, ahora.minus(3, ChronoUnit.HOURS), ahora.minus(2, ChronoUnit.HOURS),
+                ahora.minus(1, ChronoUnit.HOURS), ahora.plus(1, ChronoUnit.HOURS),
+                ahora.plus(2, ChronoUnit.HOURS), ahora.plus(3, ChronoUnit.HOURS));
+        for (String token : List.of(lola, mario, nora, oscar)) {
+            mvc.perform(borrarCuenta(token, "password123", ip)).andExpect(status().isOk());
+        }
+    }
+
+    @Test
     void swaggerPublicaElContratoDeLaApi() throws Exception {
         mvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk())
@@ -791,8 +894,8 @@ class FlujoCompletoTest {
     }
 
     /**
-     * Vota dando 3 puntos al primer jersey indicado, 2 al segundo... y rellena con otros jerseys
-     * del concurso si hacen falta (depende de cuántos hayan dejado los demás tests).
+     * Vota al primer jersey indicado (un voto por persona). Si no se indica ninguno, al primer
+     * jersey ajeno del concurso (depende de cuántos hayan dejado los demás tests).
      */
     private void votarEnEsteOrden(String token, String ip, long... preferidos) throws Exception {
         MvcResult r = mvc.perform(get("/api/jerseys").header("Authorization", "Bearer " + token))
@@ -804,8 +907,8 @@ class FlujoCompletoTest {
         }
         ajenos.stream().map(Number::longValue).filter(id -> !orden.contains(id)).forEach(orden::add);
         Map<Long, Integer> papeleta = new LinkedHashMap<>();
-        for (int i = 0; i < Math.min(3, ajenos.size()); i++) {
-            papeleta.put(orden.get(i), 3 - i);
+        for (int i = 0; i < Math.min(VotoService.MAX_VOTOS, ajenos.size()); i++) {
+            papeleta.put(orden.get(i), VotoService.MAX_VOTOS - i);
         }
         mvc.perform(post("/api/votos").with(desdeIp(ip)).header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON).content(votos(papeleta)))

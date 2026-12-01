@@ -45,13 +45,17 @@ public class SeguridadConfig {
                         .requestMatchers(HttpMethod.GET, "/api/fase").permitAll()
                         // Los ganadores, cuando ya se han publicado (antes, 403 FASE_INCORRECTA)
                         .requestMatchers(HttpMethod.GET, "/api/resultados").permitAll()
+                        // Galería: cualquiera puede ver los jerseys desde la votación (anónimos: solo nº y fotos).
+                        // Solo esta ruta exacta: /api/jerseys/mios sigue pidiendo sesión. Para votar, también.
+                        .requestMatchers(HttpMethod.GET, "/api/jerseys").permitAll()
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         // Fotos (en desarrollo las sirve Spring; en producción, Nginx)
                         .requestMatchers(HttpMethod.GET, "/imagenes/**").permitAll()
                         .requestMatchers("/error").permitAll()
                         // ----- Por rol -----
                         .requestMatchers("/api/ranking/**").hasRole("ADMIN")
-                        .requestMatchers("/api/jurado/**").hasRole("JURADO")
+                        // El jurado decide en persona (no tiene cuenta) y el admin lo marca en la web
+                        .requestMatchers("/api/jurado/**").hasRole("ADMIN")
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         // ----- Todo lo demás: basta con estar logueado -----
                         .anyRequest().authenticated())
@@ -91,8 +95,10 @@ public class SeguridadConfig {
      * CORS: el navegador bloquea las llamadas de una web a OTRO dominio/puerto salvo que el
      * servidor lo permita. En producción no hace falta (Nginx sirve todo bajo el mismo dominio);
      * en desarrollo permite al front abierto con Live Server (puerto 5500) llamar al 8080.
+     * El nombre del bean TIENE que ser "corsConfigurationSource": .cors(Customizer.withDefaults())
+     * lo busca por ese nombre y, si no lo encuentra, no aplica esta configuración.
      */
-    @Bean
+    @Bean("corsConfigurationSource")
     public CorsConfigurationSource configuracionCors(AppProperties props) {
         List<String> origenes = props.cors() == null || props.cors().origenes() == null
                 ? List.of()

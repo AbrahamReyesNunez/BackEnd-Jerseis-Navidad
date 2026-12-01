@@ -2,7 +2,6 @@ package com.jerseys.backend.admin;
 
 import com.jerseys.backend.admin.AdminDtos.UsuarioAdminResponse;
 import com.jerseys.backend.comun.ApiException;
-import com.jerseys.backend.usuario.Rol;
 import com.jerseys.backend.usuario.Usuario;
 import com.jerseys.backend.usuario.UsuarioRepository;
 import org.springframework.stereotype.Service;
@@ -25,17 +24,6 @@ public class AdminUsuariosService {
                 ? usuarios.findAllByOrderByFechaRegistroDesc()
                 : usuarios.buscar(texto.trim());
         return lista.stream().map(UsuarioAdminResponse::de).toList();
-    }
-
-    @Transactional
-    public UsuarioAdminResponse cambiarRol(Long adminId, Long usuarioId, Rol rol) {
-        if (adminId.equals(usuarioId)) {
-            // Evita que el último admin se quite el rol a sí mismo y nadie pueda administrar
-            throw ApiException.peticionInvalida("NO_PUEDES_CAMBIARTE", "No puedes cambiar tu propio rol");
-        }
-        Usuario usuario = cargar(usuarioId);
-        usuario.setRol(rol);
-        return UsuarioAdminResponse.de(usuario);
     }
 
     @Transactional

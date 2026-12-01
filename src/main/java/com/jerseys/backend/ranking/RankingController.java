@@ -10,7 +10,7 @@ import java.util.List;
 
 /**
  * Solo ADMIN. La regla está en SeguridadConfig ("/api/ranking/**"):
- * un USUARIO (o un JURADO) recibe 403 aunque llame a esta ruta a mano.
+ * un USUARIO recibe 403 aunque llame a esta ruta a mano.
  * Los ganadores (sin puntos) se publican para todos en GET /api/resultados.
  */
 @RestController

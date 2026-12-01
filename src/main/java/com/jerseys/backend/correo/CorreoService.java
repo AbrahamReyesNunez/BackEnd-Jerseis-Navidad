@@ -181,25 +181,27 @@ public class CorreoService {
                         null, null, null)));
     }
 
-    /** Uno de tus votos ya no cuenta: lo ha anulado el admin o se ha retirado el jersey. */
+    /**
+     * Tu voto ya no cuenta: lo ha anulado el admin o se ha retirado el jersey.
+     * «puntos» se queda en la firma por si se vuelve a un sistema de varios puntos; con un voto
+     * por persona siempre vale 1 y no se menciona.
+     */
     public void enviarVotoAnulado(String destinatario, String nombre, int puntos, String motivo) {
-        String puntosTexto = puntos == 1 ? "1 punto" : puntos + " puntos";
-        enviarDespuesDelCommit(new Mensaje(destinatario, "Uno de tus votos ya no cuenta · El hilo que nos une",
+        enviarDespuesDelCommit(new Mensaje(destinatario, "Tu voto ya no cuenta · El hilo que nos une",
                 """
                 Hola %s:
 
-                Tu voto de %s ya no cuenta.
+                Tu voto ya no cuenta.
                 Motivo: %s
 
-                Mientras dure la votación, puedes volver a dar esos puntos a otro jersey.
-                El resto de tus votos siguen contando.
-                """.formatted(nombre, puntosTexto, motivo),
-                plantilla("Uno de tus votos ya no cuenta",
+                Mientras dure la votación, puedes volver a votar a otro jersey.
+                """.formatted(nombre, motivo),
+                plantilla("Tu voto ya no cuenta",
                         "<p>Hola " + htmlEscape(nombre) + ":</p>"
-                                + "<p>Tu voto de <strong>" + puntosTexto + "</strong> ya no cuenta.</p>"
+                                + "<p>Tu voto ya no cuenta.</p>"
                                 + "<p><strong>Motivo:</strong> " + htmlEscape(motivo) + "</p>"
-                                + "<p>Mientras dure la votación, <strong>puedes volver a dar esos puntos a otro "
-                                + "jersey</strong>. El resto de tus votos siguen contando.</p>",
+                                + "<p>Mientras dure la votación, <strong>puedes volver a votar a otro "
+                                + "jersey</strong>.</p>",
                         null, null, null)));
     }
 
@@ -213,7 +215,7 @@ public class CorreoService {
                 Hola %s:
 
                 ¡Empieza la votación del concurso de jerséis navideños «El hilo que nos une»!
-                Entra, mira los jerséis y reparte tus puntos: 3 a tu favorito, 2 al segundo y 1 al tercero.
+                Entra, mira los jerséis y vota a tu favorito: un voto por persona.
                 Tienes hasta el %s.
 
                 %s
@@ -221,8 +223,8 @@ public class CorreoService {
                 plantilla("¡Ya puedes votar!",
                         "<p>Hola " + htmlEscape(d.nombre()) + ":</p>"
                                 + "<p>¡Empieza la votación del concurso de jerséis navideños "
-                                + "<strong>«El hilo que nos une»</strong>! Entra, mira los jerséis y reparte tus "
-                                + "puntos: 3 a tu favorito, 2 al segundo y 1 al tercero.</p>"
+                                + "<strong>«El hilo que nos une»</strong>! Entra, mira los jerséis y vota a tu "
+                                + "favorito: un voto por persona.</p>"
                                 + "<p>Tienes hasta el <strong>" + hasta + "</strong>.</p>",
                         "Ir a votar", enlace, null))).toList());
     }

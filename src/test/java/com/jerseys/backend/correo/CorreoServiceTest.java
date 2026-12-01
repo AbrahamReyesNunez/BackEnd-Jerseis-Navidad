@@ -120,7 +120,7 @@ class CorreoServiceTest {
     @Test
     void losGanadoresRecibenSuEnhorabuenaYLosDemasLaLista() throws Exception {
         List<PremioTexto> premios = List.of(new PremioTexto("El favorito del público", "Beto"),
-                new PremioTexto("El más divertido", null));
+                new PremioTexto("El más navideño", null));
         correo(CONFIG, "").enviarResultados(
                 List.of(new Destinatario("ana@test.com", "Ana"), new Destinatario("beto@test.com", "Beto")),
                 premios, Map.of("beto@test.com", "El favorito del público"), "https://web.test");
@@ -130,20 +130,20 @@ class CorreoServiceTest {
         assertThat(paraAna.getSubject()).isEqualTo("¡Ya tenemos ganadores! · El hilo que nos une");
         assertThat(parte(paraAna, "text/plain"))
                 .contains("- El favorito del público: Beto")
-                .contains("- El más divertido: Desierto")
+                .contains("- El más navideño: Desierto")
                 .doesNotContain("Enhorabuena");
         assertThat(paraBeto.getSubject()).isEqualTo("¡Has ganado «El favorito del público»! · El hilo que nos une");
         assertThat(parte(paraBeto, "text/plain")).contains("¡Enhorabuena! Tu jersey ha ganado «El favorito del público».");
     }
 
     @Test
-    void elAvisoDeVotoAnuladoDiceLosPuntosYElMotivo() throws Exception {
-        correo(CONFIG, "").enviarVotoAnulado("ana@test.com", "Ana", 3, "El jersey se ha retirado del concurso.");
+    void elAvisoDeVotoAnuladoDiceElMotivoYQueSePuedeVolverAVotar() throws Exception {
+        correo(CONFIG, "").enviarVotoAnulado("ana@test.com", "Ana", 1, "El jersey se ha retirado del concurso.");
 
         assertThat(parte(smtp.getReceivedMessages()[0], "text/plain"))
-                .contains("Tu voto de 3 puntos ya no cuenta.")
+                .contains("Tu voto ya no cuenta.")
                 .contains("Motivo: El jersey se ha retirado del concurso.")
-                .contains("puedes volver a dar esos puntos a otro jersey");
+                .contains("puedes volver a votar a otro jersey");
     }
 
     @Test

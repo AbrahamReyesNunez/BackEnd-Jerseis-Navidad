@@ -11,6 +11,7 @@ import com.jerseys.backend.jersey.JerseyDtos.JerseyAdminResponse;
 import com.jerseys.backend.jersey.JerseyDtos.JerseyVotableResponse;
 import com.jerseys.backend.jersey.JerseyDtos.MiJerseyResponse;
 import com.jerseys.backend.jersey.JerseyDtos.MisJerseysResponse;
+import com.jerseys.backend.usuario.Rol;
 import com.jerseys.backend.usuario.Usuario;
 import com.jerseys.backend.usuario.UsuarioRepository;
 import org.slf4j.Logger;
@@ -74,6 +75,11 @@ public class JerseyService {
         // contar ya ve el jersey nuevo. Sin esto, las dos contarían "0" y se colarían dos jerseys.
         Usuario usuario = usuarios.findByIdBloqueando(usuarioId)
                 .orElseThrow(() -> ApiException.noEncontrado("USUARIO_NO_ENCONTRADO", "Usuario no encontrado"));
+        // La cuenta de administración no participa en el concurso
+        if (usuario.getRol() == Rol.ADMIN) {
+            throw ApiException.prohibido("ADMIN_NO_PARTICIPA",
+                    "La cuenta de administración no participa en el concurso: no puede presentar jerseys");
+        }
         // Los eliminados no cuentan: si el admin te retira el jersey, puedes subir otro
         if (jerseys.countByUsuarioIdAndEstadoNot(usuarioId, EstadoJersey.ELIMINADO) >= MAX_JERSEYS_POR_USUARIO) {
             throw ApiException.conflicto("LIMITE_DE_JERSEYS",
@@ -130,6 +136,7 @@ public class JerseyService {
      * Lista para votar. Se baraja con una semilla fija por usuario: cada persona ve
      * siempre el mismo orden, pero distinto al de los demás. Así ningún jersey sale
      * beneficiado por aparecer siempre el primero.
+     * Sin sesión (usuarioId null, galería pública): orden al azar en cada petición y esPropio = false.
      */
     @Transactional(readOnly = true)
     public List<JerseyVotableResponse> listarParaVotar(Long usuarioId) {
@@ -138,9 +145,10 @@ public class JerseyService {
                 Fase.RESULTADOS);
         List<JerseyVotableResponse> lista = new ArrayList<>(
                 jerseys.findByEstadoOrderByFechaSubidaAsc(EstadoJersey.APROBADO).stream()
-                        .map(j -> new JerseyVotableResponse(j.getId(), url(j), urlTrasera(j), j.esDe(usuarioId)))
+                        .map(j -> new JerseyVotableResponse(j.getId(), url(j), urlTrasera(j),
+                                usuarioId != null && j.esDe(usuarioId)))
                         .toList());
-        Collections.shuffle(lista, new Random(usuarioId));
+        Collections.shuffle(lista, usuarioId == null ? new Random() : new Random(usuarioId));
         return lista;
     }
 
