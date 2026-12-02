@@ -30,7 +30,6 @@
 		<thumbnailator.version>0.4.21</thumbnailator.version>
 		<commons-net.version>3.13.0</commons-net.version>
 		<bucket4j.version>8.23.0</bucket4j.version>
-		<opencv.version>4.9.0-0</opencv.version>
 		<greenmail.version>2.1.15</greenmail.version>
 	</properties>
 
@@ -129,13 +128,6 @@
 			<groupId>commons-net</groupId>
 			<artifactId>commons-net</artifactId>
 			<version>${commons-net.version}</version>
-		</dependency>
-		<!-- OpenCV: visión por ordenador (detectar caras en las fotos).
-		     Trae dentro las librerías nativas de Windows, Linux y Mac: no hay que instalar nada. -->
-		<dependency>
-			<groupId>org.openpnp</groupId>
-			<artifactId>opencv</artifactId>
-			<version>${opencv.version}</version>
 		</dependency>
 
 		<!-- ===== Tests ===== -->
