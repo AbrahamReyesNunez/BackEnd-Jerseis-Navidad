@@ -68,7 +68,7 @@ public class CorreoService {
             .withZone(ZoneId.of("Europe/Madrid"));
 
     /** Logo de la cabecera (src/main/resources/correo/logo.png), incrustado en cada correo. */
-    private static final String LOGO_CID = "logo@elhiloquenosune.es";
+    private static final String LOGO_CID = "logo";
     private static final ClassPathResource LOGO = new ClassPathResource("correo/logo.png");
 
     private final JavaMailSender mail; // null = no hay servidor SMTP: se escribe en la consola
