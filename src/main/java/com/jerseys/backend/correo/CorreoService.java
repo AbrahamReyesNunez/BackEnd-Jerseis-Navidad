@@ -393,7 +393,7 @@ public class CorreoService {
         // El logo va DENTRO del correo (imagen "incrustada", cid:logo), no enlazado a una web:
         // así se ve aunque el programa de correo bloquee las imágenes de internet.
         // Tiene que añadirse DESPUÉS de setText.
-        ayudante.addInline(LOGO_CID, LOGO, "image/png");
+        ayudante.addInline(LOGO_CID, "logo.png", LOGO, "image/png");
         mail.send(mime);
     }
 
