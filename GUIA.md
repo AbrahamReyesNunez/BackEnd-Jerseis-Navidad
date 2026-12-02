@@ -424,7 +424,7 @@ src/main/java/com/jerseys/backend/
 ├── seguridad/   JWT, FiltroJwt, SeguridadConfig (reglas de acceso)
 ├── fase/        fechas del concurso y cálculo de la fase actual
 ├── jersey/      subir jersey, listar, eliminar
-├── imagen/      procesar fotos, validadores (caras, NSFW), almacén local/FTP
+├── imagen/      procesar fotos, almacén local/FTP
 ├── voto/        voto popular (un voto por persona) y sus reglas
 ├── ranking/     clasificación del voto popular con puntos (solo admin)
 ├── premio/      categorías, ganadores que elige el jurado y resultados
@@ -608,8 +608,7 @@ Ejemplo: "los jerseys tienen un título".
 
 | Tarea | Dónde | Notas |
 | --- | --- | --- |
-| ~~Detección de caras con OpenCV~~ ✅ | `imagen/DetectorCaras.java` | Hecho. OpenCV + modelo YuNet (`resources/modelos/`); error `FOTO_CON_CARA` (400) |
-| ~~Detección de contenido obsceno~~ ✅ | `imagen/DetectorContenidoInapropiado.java` | Hecho. Modelo open_nsfw de Yahoo con OpenCV DNN (umbral 0.8); error `FOTO_INAPROPIADA` (400) |
+| Detección de caras y de contenido obsceno ❌ | — | **Quitada** (OpenCV no funciona en el hosting PHP). Ya no existen los errores `FOTO_CON_CARA` ni `FOTO_INAPROPIADA`: el admin revisa todas las fotos a mano |
 | ~~CAPTCHA en el registro~~ ✅ | `auth/VerificadorCaptcha` | Hecho. Campo `captchaToken`; errores `CAPTCHA_OBLIGATORIO`/`CAPTCHA_INVALIDO` (400) y `CAPTCHA_NO_DISPONIBLE` (503). Falta crear el widget en Cloudflare |
 | ~~Bloquear correos temporales~~ ✅ | `auth/DetectorCorreoTemporal` | Hecho. Lista en `resources/correos-temporales.txt`; error `EMAIL_TEMPORAL` (400) |
 | ~~Límite de peticiones por IP~~ ✅ | `seguridad/LimitadorPeticiones` | Hecho. Login, registro y reenvío del correo; error `DEMASIADAS_PETICIONES` (429). Límites en `app.limites.*` |
@@ -635,7 +634,7 @@ Ejemplo: "los jerseys tienen un título".
 - **4 premios, como en las bases** (apartado 5; migración `V12__premios_como_las_bases.sql`): `POPULAR`, `NAVIDENO`, `ORIGINAL` («El más creativo u original») y `EXTRAVAGANTE`. Se quitó `DIVERTIDO`, que no estaba en las bases. Antes: `POPULAR` lo decide el voto popular, en el que el jurado vota como uno más. `DIVERTIDO`, `ORIGINAL`, `NAVIDENO` y `EXTRAVAGANTE` los decide el jurado reunido en persona: no votan con puntos, marcan directamente el ganador de cada categoría (`/api/jurado/**`, ver "Jurado" en la sección 2). Al principio el jurado votaba 3-2-1 en cada categoría (migración V4); se cambió en V6, que borra esos votos y la columna `votos.categoria` y crea la tabla `ganadores_categoria`. (El admin nombraba jurado con `PATCH /api/admin/usuarios/{id}/rol`; se quitó en V13.)
 - **Un jersey, un premio:** el ganador popular no aparece para el jurado y un jersey no puede ganar dos categorías (`409 YA_TIENE_PREMIO`; la BD también lo impide con `UNIQUE (jersey_id)`). Quien marca no puede elegir su propio jersey (`JERSEY_PROPIO`).
 - **Sin rol `PROFESOR`:** solo el `ADMIN` ve los votos y el ranking. Los que fueran profesores pasan a `USUARIO` (migración V6). Los ganadores, sin puntos, se publican para todos en `GET /api/resultados` a partir del 16.
-- **Dos fotos por jersey:** delante (`foto`, obligatoria) y detrás (`fotoTrasera`, opcional). Las dos pasan las mismas comprobaciones (formato, caras, contenido inapropiado); si una falla no se guarda ninguna. Las respuestas traen `imagenTraseraUrl` (`null` si no hay). Columna `jerseys.imagen_trasera_nombre` (migración `V5__foto_trasera_y_mayor_18.sql`).
+- **Dos fotos por jersey:** delante (`foto`, obligatoria) y detrás (`fotoTrasera`, opcional). Las dos pasan las mismas comprobaciones (formato y tamaño); si una falla no se guarda ninguna. Las respuestas traen `imagenTraseraUrl` (`null` si no hay). Columna `jerseys.imagen_trasera_nombre` (migración `V5__foto_trasera_y_mayor_18.sql`).
 - **Recuperar la contraseña:** `POST /api/auth/olvide-password` y `POST /api/auth/restablecer-password` (ver sección 2). El enlace dura 1 hora y es de un solo uso; pedir otro anula el anterior. En la BD no se guarda el token del enlace sino su HMAC, así que leyendo la BD no se pueden cambiar contraseñas ajenas. Cada JWT lleva la `version_sesion` del usuario: al cambiar la contraseña sube en 1 y los JWT viejos dejan de valer. Límite: 10 peticiones cada 10 minutos por IP (`LIMITE_RECUPERAR`). Migración `V7__recuperar_password.sql`.
 - **Borrar la cuenta y cambiar la contraseña:** `POST /api/cuenta/borrar` y `POST /api/cuenta/cambiar-password` (ver "Mi cuenta" en la sección 2). La fila del usuario no se borra: se le quitan los datos personales y se marca `usuarios.borrada_en`, porque hay votos, jerseys y ganadores que apuntan a ella (migración `V8__borrar_cuenta_y_avisos.sql`). El admin ya no puede cambiar el rol ni desbloquear una cuenta borrada (`409 CUENTA_BORRADA`).
 - **Avisos por correo:** al empezar y cerrarse la votación, al publicar los ganadores y cuando un voto deja de contar (ver "Qué correos manda el backend"). Las fechas de envío se guardan en `configuracion` (V8).
@@ -667,7 +666,7 @@ Según el plan de ASIR ("Documentación despliegue de servicios en VPS"): VPS de
 
 Con el túnel, UFW solo necesita **SSH**: el túnel sale del servidor hacia Cloudflare, no hace falta abrir el 80 ni el 443.
 
-- **Imagen:** `eclipse-temurin:21-jre` (Ubuntu). **No** una `alpine`: OpenCV (detección de caras y de fotos inapropiadas) no funciona en Alpine.
+- **Imagen:** `eclipse-temurin:21-jre` (Ubuntu).
 - **Base de datos:** MySQL 8 (ver "Base de datos: MySQL").
 - **Memoria:** con 8 GB hay de sobra. Se puede limitar Java a 1-2 GB con `JAVA_TOOL_OPTIONS=-Xmx1g`.
 
