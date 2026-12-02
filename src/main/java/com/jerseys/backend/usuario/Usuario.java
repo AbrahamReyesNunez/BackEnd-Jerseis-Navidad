@@ -8,6 +8,8 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
 
@@ -21,7 +23,7 @@ import java.time.Instant;
 public class Usuario {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY) // el id lo genera PostgreSQL
+    @GeneratedValue(strategy = GenerationType.IDENTITY) // el id lo genera MySQL (AUTO_INCREMENT)
     private Long id;
 
     @Column(nullable = false, unique = true)
@@ -37,6 +39,7 @@ public class Usuario {
     private String passwordHash;
 
     @Enumerated(EnumType.STRING) // se guarda como texto: 'USUARIO' o 'ADMIN'
+    @JdbcTypeCode(SqlTypes.VARCHAR) // columna VARCHAR (en MySQL, Hibernate esperaría su tipo ENUM)
     @Column(nullable = false)
     private Rol rol = Rol.USUARIO;
 
