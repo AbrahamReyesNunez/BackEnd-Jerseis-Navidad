@@ -533,7 +533,7 @@ Las opciones A y B quedan como alternativa por si el correo del centro diera pro
 
 \* "Todos" = las cuentas verificadas y activas. Estos tres avisos los manda solo el backend: cada minuto mira en qué fase estamos y, si ha empezado una nueva, manda el aviso **una vez** (apunta en la BD que ya lo ha mandado). Si el admin cambia las fechas y una fase vuelve a quedar en el futuro, su aviso se podrá mandar otra vez.
 
-> ⚠️ **Límite del servidor de correo.** Los servidores de correo suelen limitar cuántos correos se pueden mandar por hora, y si se pasa, rechazan también los de verificación. Por eso los avisos a todos salen **uno a uno, con 2 segundos de pausa** (como mucho 1.800 por hora): con 300 participantes tardan unos 10 minutos. Preguntad al responsable del correo del centro cuál es su límite y, si es más bajo, subid `CORREO_PAUSA_MASIVOS` (p. ej. `10s` = 360 por hora).
+> ⚠️ **Límite del servidor de correo.** Los servidores de correo suelen limitar cuántos correos se pueden mandar por hora, y si se pasa, rechazan también los de verificación. Por eso los avisos a todos salen **uno a uno, con 5 segundos de pausa** (`CORREO_PAUSA_MASIVOS=5s`), es decir, como mucho **720 por hora**. Si algún correo falla, aparece en el log como «No se pudo enviar el correo». Cuánto tarda un aviso a todos = nº de participantes × 5 s: con 300 participantes, unos **25 minutos**; con 500, unos **42 minutos**. Poned siempre la unidad: `5s`, no `5`, que se leería como milisegundos.
 
 **Comprobarlo:** arranca el backend con esas variables, entra como admin en Swagger y ejecuta `POST /api/admin/correo/prueba`. Te llegará un correo a tu email de admin. Si falla, la respuesta trae el error que da el servidor de correo (contraseña mal puesta, puerto bloqueado…).
 
@@ -702,7 +702,7 @@ Todas están explicadas en `.env.example`. Las que cambian con este montaje:
 | `TURNSTILE_SECRETO` | La clave secreta del widget. En Cloudflare → Turnstile, añadir `elhiloquenosune.es` a los *hostnames* del widget |
 | `GOOGLE_CLIENT_ID` | El ID de cliente de Google Cloud (sección 2, «Continuar con Google»). El mismo que el de `main.js` del front |
 | `MAIL_*` | El correo del centro (sección "Correo") |
-| `CORREO_PAUSA_MASIVOS` | Según el límite de correos por hora del correo del centro |
+| `CORREO_PAUSA_MASIVOS` | `5s` (como mucho 720 correos por hora, ver sección "Correo") |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | El admin real (solo se usa la primera vez) |
 | `SWAGGER_ACTIVADO` | `false` (si no, cualquiera ve la lista de la API) |
 
