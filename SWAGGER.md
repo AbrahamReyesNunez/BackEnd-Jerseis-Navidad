@@ -12,21 +12,22 @@ Se genera a partir del código, así que **siempre está al día**: si alguien c
 
 1. **Java 21 o superior.** Compruébalo en una terminal con `java -version`.
 2. **El repositorio del backend** clonado en tu ordenador.
-3. **Una base de datos PostgreSQL en tu ordenador.** Elige una opción:
+3. **Una base de datos MySQL 8 en tu ordenador.** Elige una opción:
    - **Con Docker** (lo más fácil): en la carpeta del backend, ejecuta
      ```powershell
      docker compose up -d
      ```
      y ya está. Para pararla: `docker compose down` (los datos no se pierden).
-   - **Sin Docker:** instala PostgreSQL desde postgresql.org (apunta la contraseña del usuario `postgres`), abre **pgAdmin** y ejecuta:
+   - **Sin Docker:** instala **MySQL Community Server 8.4** desde dev.mysql.com (apunta la contraseña de `root`), abre **MySQL Workbench** y ejecuta:
      ```sql
-     CREATE USER jerseys WITH PASSWORD 'jerseys';
-     CREATE DATABASE jerseys OWNER jerseys;
+     CREATE DATABASE jerseys CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+     CREATE USER 'jerseys'@'localhost' IDENTIFIED BY 'jerseys';
+     GRANT ALL PRIVILEGES ON jerseys.* TO 'jerseys'@'localhost';
      ```
 
 No hace falta instalar Maven: el proyecto trae `mvnw.cmd`, que lo descarga solo.
 
-> **Tranquilos con los datos:** en vuestro ordenador el backend usa **vuestra base de datos local**, no la de Supabase. Podéis crear usuarios, votar y borrar lo que queráis: no tocáis nada del concurso real.
+> **Tranquilos con los datos:** en vuestro ordenador el backend usa **vuestra base de datos local**, no la del concurso. Podéis crear usuarios, votar y borrar lo que queráis: no tocáis nada del concurso real.
 
 ---
 
@@ -232,7 +233,7 @@ Ojo: el admin **no** puede usar las rutas de Jurado (le dará 403). El jurado ti
 
 | Qué pasa | Por qué | Solución |
 | --- | --- | --- |
-| `localhost:8080` no carga | El backend no está arrancado o ha fallado | Mira la terminal. Si pone `Connection refused` con PostgreSQL, la base de datos no está encendida (`docker compose up -d`) |
+| `localhost:8080` no carga | El backend no está arrancado o ha fallado | Mira la terminal. Si pone `Communications link failure`, la base de datos MySQL no está encendida (`docker compose up -d`) |
 | `swagger-ui.html` da 404 | Has arrancado sin el perfil `dev` | Arranca con `"-Dspring-boot.run.profiles=dev"` |
 | `Port 8080 was already in use` | Ya tienes otro backend abierto | Ciérralo (`Ctrl + C` en su terminal) o cierra el proceso de Java |
 | Todo da **401** | Falta el token, ha caducado o has escrito `Bearer` delante | Haz login otra vez y pega **solo** el token en Authorize |
