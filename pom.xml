@@ -29,6 +29,7 @@
 		<springdoc.version>3.2.1</springdoc.version>
 		<thumbnailator.version>0.4.21</thumbnailator.version>
 		<commons-net.version>3.13.0</commons-net.version>
+		<embedded-postgres.version>2.2.3</embedded-postgres.version>
 		<bucket4j.version>8.23.0</bucket4j.version>
 		<opencv.version>4.9.0-0</opencv.version>
 		<greenmail.version>2.1.15</greenmail.version>
@@ -52,10 +53,10 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-data-jpa</artifactId>
 		</dependency>
-		<!-- Driver JDBC: el "traductor" entre Java y MySQL -->
+		<!-- Driver JDBC: el "traductor" entre Java y PostgreSQL -->
 		<dependency>
-			<groupId>com.mysql</groupId>
-			<artifactId>mysql-connector-j</artifactId>
+			<groupId>org.postgresql</groupId>
+			<artifactId>postgresql</artifactId>
 			<scope>runtime</scope>
 		</dependency>
 		<!-- Flyway: aplica los scripts SQL de src/main/resources/db/migration en orden -->
@@ -65,7 +66,7 @@
 		</dependency>
 		<dependency>
 			<groupId>org.flywaydb</groupId>
-			<artifactId>flyway-mysql</artifactId>
+			<artifactId>flyway-database-postgresql</artifactId>
 		</dependency>
 
 		<!-- ===== Seguridad: login, roles, contraseñas cifradas ===== -->
@@ -166,11 +167,11 @@
 			<version>${greenmail.version}</version>
 			<scope>test</scope>
 		</dependency>
-		<!-- MySQL de verdad para los tests, en Docker (ver BaseDeDatosDePrueba). En GitHub Actions
-		     Docker ya está; en vuestro ordenador hace falta Docker Desktop, o un MySQL propio. -->
+		<!-- PostgreSQL de verdad, arrancado dentro de los tests (no hace falta instalar nada) -->
 		<dependency>
-			<groupId>org.testcontainers</groupId>
-			<artifactId>testcontainers-mysql</artifactId>
+			<groupId>io.zonky.test</groupId>
+			<artifactId>embedded-postgres</artifactId>
+			<version>${embedded-postgres.version}</version>
 			<scope>test</scope>
 		</dependency>
 	</dependencies>

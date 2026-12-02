@@ -35,7 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * Test de INTEGRACIÓN de «Continuar con Google» (POST /api/auth/google): aplicación entera
- * con MySQL real. Lo único simulado es Google (VerificadorGoogle): cada "credencial" de
+ * con PostgreSQL real. Lo único simulado es Google (VerificadorGoogle): cada "credencial" de
  * prueba equivale al ID token de una cuenta de Google concreta. VerificadorGoogleTest prueba
  * aparte la comprobación del token.
  */

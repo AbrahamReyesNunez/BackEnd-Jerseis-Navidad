@@ -66,7 +66,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Test de INTEGRACIÓN: arranca la aplicación entera (Spring + MySQL real + Flyway)
+ * Test de INTEGRACIÓN: arranca la aplicación entera (Spring + PostgreSQL real + Flyway)
  * y hace peticiones HTTP simuladas, igual que las haría el front.
  *
  * Recorre el concurso de principio a fin: registro → verificación → login → subida

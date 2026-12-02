@@ -10,7 +10,7 @@ Esta guía explica **cómo funciona el backend** y **cómo trabajar en él**. L�
  ┌────────────┐  HTTPS  ┌─────────────────────┐   /           ┌──────────────────────┐
  │ Navegador  │ ──────► │ Cloudflare (túnel)  │ ────────────► │ Front (HTML/CSS/JS)  │
  │ (usuario)  │         │                     │   /api/       ┌──────────────────────┐  JDBC  ┌────────────┐
- └────────────┘         │                     │ ────────────► │ Spring Boot (Java)   │ ─────► │   MySQL    │
+ └────────────┘         │                     │ ────────────► │ Spring Boot (Java)   │ ─────► │ PostgreSQL │
                         │                     │               └──────────┬───────────┘        └────────────┘
                         │                     │                          │ sube y borra las fotos (FTP)
                         │                     │   /imagenes/  ┌──────────▼───────────┐
@@ -21,7 +21,7 @@ Esta guía explica **cómo funciona el backend** y **cómo trabajar en él**. L�
 
 - **El front** son archivos estáticos: HTML, CSS y JS. El navegador los descarga y los ejecuta. El front **no** toca la base de datos: le pide todo al backend.
 - **El backend** (este proyecto) es un programa Java que está siempre encendido, escuchando peticiones HTTP en el puerto 8080. Aplica las reglas del concurso y es **el único** que habla con la base de datos.
-- **La base de datos** (MySQL) guarda usuarios, jerseys, votos y fechas.
+- **La base de datos** (PostgreSQL) guarda usuarios, jerseys, votos y fechas.
 - **El túnel de Cloudflare** (lo monta ASIR) es la puerta de entrada: pone el HTTPS y reparte cada petición según su ruta. Las fotos las sube el backend a un **servidor FTP**, y se ven en la web desde `/imagenes/`. Detalles en la sección 11.
 
 > **Idea clave:** el front es "la cara" y el backend es "el cerebro". Todo lo que el usuario ve y toca es del front. Todo lo que hay que **comprobar** o **guardar** es del backend, aunque el front ya lo haya comprobado. Cualquiera puede saltarse el front y llamar a la API directamente con Postman.
@@ -343,7 +343,7 @@ VotoService .......... aplica las REGLAS: fase correcta, no votarse, un voto por
 VotoRepository ....... guarda en la base de datos
    │
    ▼
-MySQL ................ las restricciones (UNIQUE, CHECK) son la última barrera
+PostgreSQL ........... las restricciones (UNIQUE, CHECK) son la última barrera
 ```
 
 Si algo falla en cualquier punto, se lanza una excepción y **ManejadorErrores** la convierte en el JSON de error.
@@ -375,7 +375,7 @@ Spring crea **un único objeto** de cada `@Service`, `@Component`, `@Repository`
 
 Son cuatro capas, de más baja a más alta:
 
-1. **Driver JDBC** (`com.mysql:mysql-connector-j` en el `pom.xml`): el "traductor" que sabe hablar el protocolo de MySQL. Es lo mismo que usáis en Acceso a Datos con `DriverManager.getConnection(...)`.
+1. **Driver JDBC** (`org.postgresql:postgresql` en el `pom.xml`): el "traductor" que sabe hablar el protocolo de PostgreSQL. Es lo mismo que usáis en Acceso a Datos con `DriverManager.getConnection(...)`.
 2. **DataSource / pool de conexiones** (HikariCP, viene incluido): abrir una conexión es lento, así que Spring mantiene ~10 abiertas y las reutiliza. Se configura con `spring.datasource.url`, `username` y `password`.
 3. **JPA / Hibernate**: en lugar de escribir SQL y leer `ResultSet` a mano, anotas una clase con `@Entity` y Hibernate convierte filas en objetos y viceversa.
 4. **Spring Data JPA**: escribes solo la **interfaz** del repositorio y Spring genera el código. Los métodos se traducen a SQL por su nombre:
@@ -450,15 +450,13 @@ src/test/java/...                ← tests (se ejecutan con .\mvnw.cmd test)
 ### Requisitos
 
 - **Java 21 o superior** (`java -version` en una terminal).
-- **MySQL 8**: elige una de las dos opciones.
-  - **Con Docker:** `docker compose up -d` en esta carpeta, y ya está.
-  - **Instalarlo:** descarga **MySQL Community Server 8.4** de dev.mysql.com (instalador para Windows) y apunta la contraseña de `root`. Después, abre **MySQL Workbench** (o `mysql -u root -p`) y ejecuta:
+- **PostgreSQL**: elige una de las dos opciones.
+  - **Instalarlo:** descarga el instalador de postgresql.org para Windows. Durante la instalación recuerda la contraseña del usuario `postgres`. Después, abre **pgAdmin** (o `psql`) y ejecuta:
     ```sql
-    CREATE DATABASE jerseys CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-    CREATE USER 'jerseys'@'localhost' IDENTIFIED BY 'jerseys';
-    GRANT ALL PRIVILEGES ON jerseys.* TO 'jerseys'@'localhost';
+    CREATE USER jerseys WITH PASSWORD 'jerseys';
+    CREATE DATABASE jerseys OWNER jerseys;
     ```
-  - El MariaDB de XAMPP se parece, pero el backend no está probado con él: mejor MySQL.
+  - **Con Docker:** `docker compose up -d` en esta carpeta, y ya está.
 - **No hace falta instalar Maven:** el proyecto trae el *Maven Wrapper* (`mvnw.cmd`), que lo descarga solo.
 
 ### Arrancar
@@ -558,16 +556,7 @@ Las variables solo duran mientras esa terminal esté abierta. Al cerrarla, desap
 .\mvnw.cmd test
 ```
 
-Los tests prueban el concurso de principio a fin sobre un **MySQL de verdad**, con una base de datos vacía para cada grupo de tests. **Ejecutadlos antes de cada Pull Request.** El MySQL sale de uno de estos dos sitios:
-
-- **Con Docker Desktop encendido**, lo arrancan ellos solos (Testcontainers). Es lo que pasa en GitHub.
-- **Sin Docker**, con vuestro MySQL. Antes de `mvnw test`, decidle dónde está, con un usuario que pueda crear bases de datos (por ejemplo, `root`):
-  ```powershell
-  $env:BD_PRUEBAS_URL = "jdbc:mysql://localhost:3306"
-  $env:BD_PRUEBAS_USUARIO = "root"
-  $env:BD_PRUEBAS_PASSWORD = Read-Host "Contraseña de root de MySQL"
-  ```
-  Los tests crean bases de datos `pruebas_...` y las borran al acabar.
+Los tests arrancan un **PostgreSQL embebido** automáticamente (no necesitas tenerlo instalado) y prueban el concurso de principio a fin. **Ejecutadlos antes de cada Pull Request.**
 
 ### Tests automáticos en GitHub
 
@@ -584,7 +573,7 @@ Tarda unos 3-5 minutos. Recomendación: en GitHub, **Settings → Branches → A
 
 Ejemplo: "los jerseys tienen un título".
 
-1. **BD:** crea la siguiente migración (mira el número más alto en `src/main/resources/db/migration/`; ahora es `V1`, así que tocaría `V2__titulo_jersey.sql`) con `ALTER TABLE jerseys ADD COLUMN titulo VARCHAR(60);`
+1. **BD:** crea la siguiente migración (mira el número más alto en `src/main/resources/db/migration/`; ahora es `V10`, así que tocaría `V11__titulo_jersey.sql`) con `ALTER TABLE jerseys ADD COLUMN titulo VARCHAR(60);`
 2. **Entidad:** añade el campo `titulo` a `Jersey.java` con su `@Column`.
 3. **DTO:** añádelo a los `record` de `JerseyDtos` donde deba entrar o salir.
 4. **Servicio:** aplica las reglas (longitud, palabras prohibidas…).
@@ -620,7 +609,6 @@ Ejemplo: "los jerseys tienen un título".
 
 ### Cambios respecto al documento de diseño
 
-- **De PostgreSQL a MySQL (diciembre de 2026):** el hosting del concurso trae MySQL. Las 13 migraciones de PostgreSQL (V1–V13) se juntaron en una sola, `V1__esquema_inicial.sql`, con las mismas tablas: las migraciones que se citan abajo están en el historial de Git. Lo que cambia en MySQL está explicado al principio de esa V1: claves ajenas siempre con `FOREIGN KEY`, fechas `DATETIME` en UTC, `COLLATE utf8mb4_bin` en emails y tokens, y la columna calculada `votos.votante_si_valido`, que sustituye a los índices únicos parciales de PostgreSQL (los votos anulados no cuentan).
 - **Verificación de email:** `GET /api/auth/verificar?token=…` activa la cuenta y **redirige** a `/verificacion.html?resultado=ok|caducado|invalido`. El front debe crear esa página.
 - **Eliminar jersey:** es `POST /api/admin/jerseys/{id}/eliminar` con `{"motivo": "…"}` (no `DELETE`), porque lleva un cuerpo con el motivo.
 - **Fases nuevas:** `PREPARACION` (antes de que empiece la subida o mientras el admin no ha puesto fechas), `DECISION_JURADO`, `ESPERA_RESULTADOS` y `RESULTADOS` (sustituye a `CERRADO`). Calendario: subida del 6 al 10 de diciembre, votación del 10 al 13, jurado del 13 al 14 y resultados el 16, siempre a las 12:00. Dos fechas nuevas en la configuración: `finJurado` y `publicacionResultados` (migración `V6__jurado_elige_ganadores.sql`).
@@ -663,23 +651,23 @@ Según el plan de ASIR ("Documentación despliegue de servicios en VPS"): VPS de
 
 ### Docker: cuidado con los puertos
 
-> ⚠️ **Docker se salta el cortafuegos (UFW).** Si en el `docker-compose` se pone `ports: "8080:8080"`, el puerto queda abierto a todo Internet **aunque UFW lo bloquee**. Hay que publicarlo solo para el propio servidor: `"127.0.0.1:8080:8080"`. Lo mismo con MySQL: **sin** `ports`, o `"127.0.0.1:3306:3306"`. (El `docker-compose.yml` de esta carpeta es para desarrollo, no para el VPS.)
+> ⚠️ **Docker se salta el cortafuegos (UFW).** Si en el `docker-compose` se pone `ports: "8080:8080"`, el puerto queda abierto a todo Internet **aunque UFW lo bloquee**. Hay que publicarlo solo para el propio servidor: `"127.0.0.1:8080:8080"`. Lo mismo con PostgreSQL: **sin** `ports`, o `"127.0.0.1:5432:5432"`. (El `docker-compose.yml` de esta carpeta es para desarrollo, no para el VPS.)
 
 Con el túnel, UFW solo necesita **SSH**: el túnel sale del servidor hacia Cloudflare, no hace falta abrir el 80 ni el 443.
 
 - **Imagen:** `eclipse-temurin:21-jre` (Ubuntu). **No** una `alpine`: OpenCV (detección de caras y de fotos inapropiadas) no funciona en Alpine.
-- **Base de datos:** MySQL 8 (ver "Base de datos: MySQL").
+- **Base de datos:** la de **Supabase** (ver "Base de datos: Supabase"), así que en el VPS no hace falta contenedor de PostgreSQL.
 - **Memoria:** con 8 GB hay de sobra. Se puede limitar Java a 1-2 GB con `JAVA_TOOL_OPTIONS=-Xmx1g`.
+- **Tests:** si se ejecutan dentro de un contenedor, **no como root**: el PostgreSQL de los tests se niega a arrancar como root.
 
-### Base de datos: MySQL
+### Base de datos: Supabase
 
-El backend usa **MySQL 8**: el del hosting o un contenedor `mysql:8.4`. Basta con una base de datos vacía y un usuario: las tablas las crea Flyway al arrancar.
+El backend usa la base de datos PostgreSQL del proyecto de Supabase.
 
-- **La base de datos, en `utf8mb4`:** `CREATE DATABASE jerseys CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`. Si la crea el panel del hosting, comprobad que es `utf8mb4` (si no, los emojis y algunos acentos fallan).
-- **Permisos del usuario** sobre esa base de datos: `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `CREATE`, `ALTER`, `INDEX` y `REFERENCES`. Sin ellos, Flyway no puede crear las tablas.
-- **`DB_URL`:** `jdbc:mysql://<host>:3306/<base-de-datos>?connectionTimeZone=UTC`. No quitéis `connectionTimeZone=UTC`.
-- **No ejecutéis migraciones a mano** (desde phpMyAdmin, por ejemplo). Las aplica Flyway al arrancar el backend (sección 4). Si se ejecutan a mano, Flyway no se entera y vuelve a intentarlo, y es fácil saltarse una o hacerlas desordenadas.
-- **`FLYWAY_BASELINE=false`.** Solo sirve si algún día se conecta una BD con las tablas ya creadas a mano, sin la tabla `flyway_schema_history` (si no, Flyway se para con "Found non-empty schema(s) … but no schema history table"). ⚠️ En ese caso, `FLYWAY_BASELINE_VERSION` tiene que ser la última migración que la BD tiene **de verdad**: si le falta alguna, Flyway no la ejecutará nunca y el backend fallará al arrancar (Hibernate dirá qué columna o tabla falta).
+- **Conexión:** en Supabase, botón **Connect** → **Session pooler** (no "Direct connection", que solo funciona por IPv6 y desde Docker suele fallar, ni "Transaction pooler", que da problemas con JDBC). De ahí salen `DB_URL` (`jdbc:postgresql://<host>:5432/postgres?sslmode=require`), `DB_USUARIO` (`postgres.<id-del-proyecto>`) y `DB_PASSWORD` 🔒.
+- **No ejecutéis migraciones a mano** en el editor SQL de Supabase. Las aplica Flyway al arrancar el backend (sección 4). Si se ejecutan a mano, Flyway no se entera y vuelve a intentarlo, y es fácil saltarse una o hacerlas desordenadas.
+- **Flyway ya está al día en Supabase (hecho el 1 de diciembre de 2026).** La BD se había preparado a mano hasta la V9, sin la tabla `flyway_schema_history`, así que la primera conexión se hizo con `FLYWAY_BASELINE=true` y `FLYWAY_BASELINE_VERSION=9`: Flyway creó su tabla, apuntó V1–V9 como hechas sin ejecutarlas y desde la V10 las aplica solo. **No hay que repetirlo**: en el servidor, `FLYWAY_BASELINE=false`. Esas variables solo sirven si algún día se conecta otra BD con tablas creadas a mano (si no, Flyway se para con "Found non-empty schema(s) … but no schema history table").
+- ⚠️ `FLYWAY_BASELINE_VERSION` tiene que ser la última migración que la BD tiene **de verdad**. Si se pone 9 y le falta alguna, Flyway no la ejecutará nunca y el backend fallará al arrancar (Hibernate dirá qué columna o tabla falta).
 
 ### Fotos: FTP
 
@@ -705,8 +693,8 @@ Todas están explicadas en `.env.example`. Las que cambian con este montaje:
 
 | Variable | Valor |
 | --- | --- |
-| `DB_URL`, `DB_USUARIO`, `DB_PASSWORD` 🔒 | Los del MySQL (ver "Base de datos: MySQL") |
-| `FLYWAY_BASELINE` | `false` (ver "Base de datos: MySQL") |
+| `DB_URL`, `DB_USUARIO`, `DB_PASSWORD` 🔒 | Los del *Session pooler* de Supabase (ver "Base de datos: Supabase") |
+| `FLYWAY_BASELINE` | `false` (el baseline de Supabase ya está hecho, ver "Base de datos: Supabase") |
 | `URL_PUBLICA` | `https://elhiloquenosune.es` (sin `/` al final) |
 | `IMAGENES_ALMACEN` | `ftp` |
 | `FTP_HOST`, `FTP_PUERTO`, `FTP_USUARIO`, `FTP_PASSWORD` 🔒, `FTP_DIRECTORIO`, `FTP_FTPS` | Los del servidor FTP (ver "Fotos: FTP") |
@@ -729,13 +717,13 @@ Si es urgente: **Caching → Configuration → Purge Cache → Custom Purge** co
 
 ### Copias de seguridad
 
-Una copia diaria de la base de datos durante el concurso (por ejemplo, con `cron`), con los mismos datos de conexión que `DB_URL`:
+El plan gratuito de Supabase no deja descargar copias, así que conviene una copia diaria de la base de datos durante el concurso, desde el VPS (por ejemplo, con `cron`), con los mismos datos de conexión que `DB_URL`:
 
 ```bash
-mysqldump --single-transaction --no-tablespaces -h <host> -u <DB_USUARIO> <base-de-datos> | gzip > /copias/jerseys-$(date +%F).sql.gz
+pg_dump "postgresql://<DB_USUARIO>:<DB_PASSWORD>@<host-del-session-pooler>:5432/postgres?sslmode=require" | gzip > /copias/jerseys-$(date +%F).sql.gz
 ```
 
-La contraseña va en un archivo `~/.my.cnf` con permisos 600 (sección `[mysqldump]`, línea `password=...`), nunca en el propio comando: se vería en la lista de procesos. Si es el MySQL de un hosting, mirad también si su panel hace copias.
+(`pg_dump` tiene que ser de la misma versión de PostgreSQL que Supabase o más nueva.)
 
 Y copia de la carpeta de fotos del FTP.
 
