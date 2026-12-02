@@ -44,7 +44,7 @@ class AnalizadorSospechososTest {
         List<DatosVoto> votos = new ArrayList<>();
         for (int i = 1; i <= 6; i++) {
             cuentas.add(cuenta(i, "ip-instituto", i * 60));
-            votos.add(voto(i, 100 + i, 3, "ip-instituto", 1000 + i * 60));
+            votos.add(voto(i, 100 + i, 1, "ip-instituto", 1000 + i * 60));
         }
 
         PanelSospechososResponse panel = AnalizadorSospechosos.analizar(cuentas, votos);
@@ -54,20 +54,20 @@ class AnalizadorSospechososTest {
     }
 
     @Test
-    void muchasCuentasDeUnaIpDandoLaMaximaPuntuacionAlMismoJersey() {
+    void muchasCuentasDeUnaIpVotandoAlMismoJersey() {
         // 4 cuentas de la misma IP, votando con una hora de diferencia (sin ráfaga);
-        // 3 de las 4 (75 %) dan los 3 puntos al jersey 12
+        // 3 de las 4 (75 %) votan al jersey 12 (un voto por persona: cada voto vale 1 punto)
         List<DatosCuenta> cuentas = List.of(
                 cuenta(1, "ip-x", 0), cuenta(2, "ip-x", 60), cuenta(3, "ip-x", 120), cuenta(4, "ip-x", 180));
         List<DatosVoto> votos = List.of(
-                voto(1, 12, 3, "ip-x", 300), voto(2, 12, 3, "ip-x", 360),
-                voto(3, 12, 3, "ip-x", 420), voto(4, 7, 3, "ip-x", 480));
+                voto(1, 12, 1, "ip-x", 300), voto(2, 12, 1, "ip-x", 360),
+                voto(3, 12, 1, "ip-x", 420), voto(4, 7, 1, "ip-x", 480));
 
         GrupoIpSospechoso grupo = AnalizadorSospechosos.analizar(cuentas, votos).grupos().getFirst();
 
         assertThat(grupo.senales()).containsExactly(Senal.MISMO_FAVORITO);
         assertThat(grupo.explicaciones().getFirst()).isEqualTo(
-                "3 de las 4 cuentas que votaron desde esta IP dieron 3 puntos al jersey #12");
+                "3 de las 4 cuentas que votaron desde esta IP eligieron el jersey #12");
     }
 
     @Test

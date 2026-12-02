@@ -33,9 +33,9 @@ public class VotoController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary = "Voto popular: envía tus 3 votos de golpe, 3, 2 y 1 puntos a jerseys distintos "
-            + "(no los tuyos). Si te anulan un voto, vuelve a mandar aquí solo esos puntos (ver /pendientes). "
-            + "El jurado también vota aquí, y su voto cuenta igual")
+    @Operation(summary = "Voto popular: UN voto por persona, a un jersey que no sea el tuyo: "
+            + "{\"votos\":[{\"jerseyId\":12,\"puntos\":1}]}. Si te anulan el voto, puedes volver a votar a otro "
+            + "(ver /pendientes). El jurado también vota aquí, y su voto cuenta igual")
     public List<MiVotoResponse> votar(@AuthenticationPrincipal UsuarioActual yo,
                                       @Valid @RequestBody VotarRequest peticion,
                                       HttpServletRequest http) {
@@ -43,8 +43,8 @@ public class VotoController {
     }
 
     @GetMapping("/pendientes")
-    @Operation(summary = "Los puntos que te quedan por repartir: [3, 2, 1] si aún no has votado, los que te "
-            + "anularon si te anularon alguno, o [] si ya has votado")
+    @Operation(summary = "¿Te queda voto? [1] si aún no has votado (o te anularon el voto), [] si ya has votado "
+            + "o no es la votación")
     public PuntosPendientesResponse pendientes(@AuthenticationPrincipal UsuarioActual yo) {
         return new PuntosPendientesResponse(votoService.puntosPendientes(yo.id()));
     }

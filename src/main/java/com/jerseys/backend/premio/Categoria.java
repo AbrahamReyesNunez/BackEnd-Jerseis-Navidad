@@ -1,21 +1,23 @@
 package com.jerseys.backend.premio;
 
 /**
- * Los 5 premios del concurso, según las bases (apartado 5).
+ * Los 4 premios del concurso, tal y como están en las bases (apartado 5). Nombres y criterios
+ * copiados de las bases. Hubo una quinta categoría, DIVERTIDO, que no está en las bases: se quitó
+ * en la migración V12.
  * <ul>
- *   <li>POPULAR: lo decide el voto popular 3-2-1 (vota todo el mundo, también el jurado).</li>
- *   <li>Las otras cuatro: el jurado, reunido en persona, elige directamente el ganador de cada una.</li>
+ *   <li>POPULAR: lo decide el voto popular, un voto por persona (vota todo el mundo, también el jurado).
+ *       Si hay empate en el primer puesto, lo decide el jurado.</li>
+ *   <li>Las otras tres: el jurado, reunido en persona, elige el ganador de cada una y el admin lo marca.</li>
  * </ul>
  * Un jersey solo puede ganar UN premio: el ganador popular no puede ganar una categoría del jurado,
  * ni un mismo jersey dos categorías del jurado.
  */
 public enum Categoria {
 
-    POPULAR("El favorito del público", "Para la fotografía que obtenga más votos populares"),
-    DIVERTIDO("El más divertido", "Para el jersey que destaque por su sentido del humor"),
-    ORIGINAL("El más original", "Para la propuesta más creativa e innovadora"),
-    NAVIDENO("El más navideño", "Para el jersey que mejor represente el espíritu de la Navidad"),
-    EXTRAVAGANTE("El más extravagante", "Para el diseño más llamativo y atrevido");
+    POPULAR("El favorito del público", "El mayor número de votos válidos recibidos en la web del concurso"),
+    NAVIDENO("El más navideño", "Cómo representa la Navidad a través de sus motivos, colores y adornos"),
+    ORIGINAL("El más creativo u original", "El ingenio de la idea y la forma de crear o personalizar la prenda"),
+    EXTRAVAGANTE("El más extravagante", "Lo llamativo y atrevido del diseño y la combinación de sus elementos");
 
     private final String nombre;
     private final String descripcion;
@@ -29,7 +31,7 @@ public enum Categoria {
 
     public String descripcion() { return descripcion; }
 
-    /** true para las cuatro categorías que decide el jurado. */
+    /** true para las tres categorías que decide el jurado. */
     public boolean esDelJurado() {
         return this != POPULAR;
     }

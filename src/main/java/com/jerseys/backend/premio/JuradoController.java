@@ -21,13 +21,13 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * Pantalla del jurado. Solo rol JURADO: la regla está en SeguridadConfig ("/api/jurado/**").
- * El jurado vota en el voto popular por /api/votos, igual que todo el mundo.
+ * Decisiones del jurado. El jurado decide en persona y no tiene cuenta: las marca el ADMIN (único rol con
+ * acceso; la regla está en SeguridadConfig, "/api/jurado/**").
  */
 @RestController
 @RequestMapping("/api/jurado")
-@Tag(name = "Jurado", description = "El jurado elige el ganador de las categorías divertido, original, "
-        + "navideño y extravagante (fase DECISION_JURADO)")
+@Tag(name = "Jurado", description = "El jurado decide en persona y el admin marca el ganador de navideño, creativo u original "
+        + "y extravagante, y el desempate del popular (fase DECISION_JURADO)")
 public class JuradoController {
 
     private final JuradoService juradoService;
@@ -37,7 +37,7 @@ public class JuradoController {
     }
 
     @GetMapping("/categorias")
-    @Operation(summary = "Las 4 categorías del jurado, con el ganador elegido en cada una (null si todavía no)")
+    @Operation(summary = "Las 3 categorías del jurado, con el ganador elegido en cada una (null si todavía no)")
     public List<CategoriaJuradoResponse> categorias(@AuthenticationPrincipal UsuarioActual yo) {
         return juradoService.categorias(yo.id());
     }

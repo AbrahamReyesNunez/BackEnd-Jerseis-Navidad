@@ -4,6 +4,8 @@ import com.jerseys.backend.jersey.EstadoJersey;
 import com.jerseys.backend.jersey.Jersey;
 import com.jerseys.backend.jersey.JerseyRepository;
 import com.jerseys.backend.jersey.JerseyService;
+import com.jerseys.backend.premio.Categoria;
+import com.jerseys.backend.premio.GanadorCategoriaRepository;
 import com.jerseys.backend.voto.Voto;
 import com.jerseys.backend.voto.VotoRepository;
 import com.jerseys.backend.voto.VotoService;
@@ -20,8 +22,9 @@ import java.util.stream.Collectors;
 
 /**
  * Calcula el ranking del voto popular: suma de puntos de los votos válidos (no anulados).
- * Desempate: gana quien tenga más votos de 3; si siguen empatados, más de 2; luego más de 1;
- * y si aun así empatan, el que se subió antes.
+ * Con un voto por persona, los puntos son el número de votos.
+ * Empate en el PRIMER puesto: lo decide el jurado y el admin lo marca (ver ganadorPopular).
+ * En la lista, los empatados salen por orden de subida (el que se subió antes, primero).
  *
  * Se calcula en Java porque es fácil de leer y, para un concurso de este tamaño,
  * rapidísimo. Con millones de votos convendría hacerlo en SQL (GROUP BY).
@@ -37,11 +40,14 @@ public class RankingService {
     private final VotoRepository votos;
     private final JerseyRepository jerseys;
     private final JerseyService jerseyService;
+    private final GanadorCategoriaRepository ganadores;
 
-    public RankingService(VotoRepository votos, JerseyRepository jerseys, JerseyService jerseyService) {
+    public RankingService(VotoRepository votos, JerseyRepository jerseys, JerseyService jerseyService,
+                          GanadorCategoriaRepository ganadores) {
         this.votos = votos;
         this.jerseys = jerseys;
         this.jerseyService = jerseyService;
+        this.ganadores = ganadores;
     }
 
     @Transactional(readOnly = true)
@@ -75,12 +81,34 @@ public class RankingService {
     }
 
     /**
-     * El ganador del voto popular: el primero del ranking. Vacío si nadie ha recibido ningún punto
-     * (no tiene sentido declarar ganador a un jersey con 0 puntos).
+     * El ganador del voto popular: el jersey con más votos. Vacío si nadie ha recibido ningún voto
+     * (no tiene sentido declarar ganador a un jersey con 0).
+     * Si hay EMPATE en el primer puesto, lo decide el jurado en persona y el admin lo marca como
+     * premio POPULAR (PUT /api/jurado/ganadores/POPULAR). Mientras no lo marque, también vacío.
      */
     @Transactional(readOnly = true)
     public Optional<PosicionRanking> ganadorPopular() {
-        return calcular().stream().findFirst().filter(p -> p.puntos() > 0);
+        List<PosicionRanking> primeros = enCabeza();
+        if (primeros.size() <= 1) {
+            return primeros.stream().findFirst();
+        }
+        return ganadores.findById(Categoria.POPULAR)
+                .map(g -> g.getJersey().getId())
+                .flatMap(elegido -> primeros.stream().filter(p -> p.jerseyId().equals(elegido)).findFirst());
+    }
+
+    /**
+     * Los jerseys que comparten el primer puesto (con al menos un voto).
+     * Vacío = nadie tiene votos; uno = ganador claro; dos o más = empate que decide el jurado.
+     */
+    @Transactional(readOnly = true)
+    public List<PosicionRanking> enCabeza() {
+        List<PosicionRanking> ranking = calcular();
+        if (ranking.isEmpty() || ranking.get(0).puntos() == 0) {
+            return List.of();
+        }
+        int maximo = ranking.get(0).puntos();
+        return ranking.stream().filter(p -> p.puntos() == maximo).toList();
     }
 
     private record Fila(Jersey jersey, List<Voto> votos) {

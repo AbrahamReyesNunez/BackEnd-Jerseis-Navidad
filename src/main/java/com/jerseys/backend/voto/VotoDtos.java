@@ -15,7 +15,9 @@ public final class VotoDtos {
     }
 
     /**
-     * Ejemplo de JSON que manda el front (sistema 3-2-1):
+     * Ejemplo de JSON que manda el front (un voto por persona, ver V11):
+     * { "votos": [ {"jerseyId": 12, "puntos": 1} ] }
+     * Con el antiguo sistema 3-2-1 era:
      * { "votos": [ {"jerseyId": 12, "puntos": 3}, {"jerseyId": 3, "puntos": 2}, {"jerseyId": 8, "puntos": 1} ] }
      */
     public record VotarRequest(

@@ -3,16 +3,14 @@ package com.jerseys.backend.usuario;
 /**
  * Roles de la aplicación.
  * <ul>
- *   <li>USUARIO: sube sus jerseys y vota en el voto popular.</li>
- *   <li>JURADO: vota en el voto popular como todos y, además, en la fase DECISION_JURADO elige
- *       el ganador de las 4 categorías del jurado (divertido, original, navideño, extravagante).
- *       No ve el ranking ni los votos.</li>
- *   <li>ADMIN: gestiona usuarios (y nombra al jurado), jerseys, votos y fechas. El ÚNICO que ve
- *       los votos y el ranking.</li>
+ *   <li>USUARIO: sube su jersey y vota en el voto popular.</li>
+ *   <li>ADMIN: la cuenta de administración (una sola, se crea al arrancar: ver AdminInicial). Gestiona
+ *       cuentas, jerseys, votos y fechas, y marca en la web lo que decide el jurado. El ÚNICO que ve
+ *       los votos y el ranking. No participa: no sube jersey, no vota y no puede borrarse.</li>
  * </ul>
+ * Hubo un rol JURADO: se quitó en la migración V13, porque el jurado decide en persona y no tiene cuenta.
  */
 public enum Rol {
     USUARIO,
-    JURADO,
     ADMIN
 }

@@ -11,6 +11,7 @@ import com.jerseys.backend.fase.FaseService;
 import com.jerseys.backend.jersey.JerseyRepository;
 import com.jerseys.backend.premio.PremioDtos.PremioResponse;
 import com.jerseys.backend.premio.ResultadosService;
+import com.jerseys.backend.usuario.Rol;
 import com.jerseys.backend.usuario.UsuarioRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -115,9 +116,13 @@ public class AvisosService {
         correo.enviarResultados(todos, lista, premioPorEmail, props.urlPublica());
     }
 
-    /** Todas las cuentas que pueden entrar: verificadas, activas y sin borrar. */
+    /**
+     * Todas las cuentas que pueden entrar (verificadas, activas y sin borrar) MENOS el admin: la cuenta de
+     * administración no participa, así que no recibe los avisos del concurso (solo el de cambiar la contraseña).
+     */
     private List<Destinatario> participantes() {
         return usuarios.findByVerificadoTrueAndActivoTrueAndBorradaEnIsNull().stream()
+                .filter(u -> u.getRol() != Rol.ADMIN)
                 .map(u -> new Destinatario(u.getEmail(), u.getNombre()))
                 .toList();
     }

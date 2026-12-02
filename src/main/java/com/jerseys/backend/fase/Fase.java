@@ -13,7 +13,7 @@ public enum Fase {
     ESPERA,
     /** Voto popular. Ya no se pueden subir ni eliminar fotos. */
     VOTACION,
-    /** El jurado, reunido en persona, marca el ganador de cada una de sus 4 categorías. */
+    /** El jurado, reunido en persona, marca el ganador de cada una de sus 3 categorías. */
     DECISION_JURADO,
     /** Ya está todo decidido, pero los resultados aún no se han publicado. */
     ESPERA_RESULTADOS,
