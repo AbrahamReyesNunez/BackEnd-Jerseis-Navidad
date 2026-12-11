@@ -15,7 +15,6 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.Iterator;
-import java.util.List;
 
 /**
  * Convierte la foto que sube el usuario en una foto "segura" para publicar:
@@ -23,8 +22,7 @@ import java.util.List;
  *  1. Comprueba que es de verdad un JPG o PNG (mirando sus primeros bytes, no la extensión).
  *  2. La decodifica, respetando la orientación del móvil.
  *  3. La reduce a un máximo de 1600 px de lado.
- *  4. Pasa todos los ValidadorImagen (caras, contenido inapropiado...).
- *  5. La vuelve a codificar como JPG. Al recodificar se PIERDEN los metadatos EXIF,
+ *  4. La vuelve a codificar como JPG. Al recodificar se PIERDEN los metadatos EXIF,
  *     que pueden incluir la ubicación GPS de quien hizo la foto.
  */
 @Service
@@ -33,13 +31,6 @@ public class ProcesadorImagenes {
     private static final int LADO_MAXIMO = 1600;
     private static final int LADO_MINIMO = 200;
     private static final long PIXELES_MAXIMOS = 50_000_000L; // evita imágenes "bomba" que agotan la memoria
-
-    private final List<ValidadorImagen> validadores;
-
-    // Spring inyecta una lista con TODOS los beans que implementan ValidadorImagen
-    public ProcesadorImagenes(List<ValidadorImagen> validadores) {
-        this.validadores = validadores;
-    }
 
     public byte[] procesar(MultipartFile archivo) {
         if (archivo == null || archivo.isEmpty()) {
@@ -61,10 +52,6 @@ public class ProcesadorImagenes {
                 imagen = Thumbnails.of(imagen).size(LADO_MAXIMO, LADO_MAXIMO).asBufferedImage();
             }
             imagen = aRgbConFondoBlanco(imagen);
-
-            for (ValidadorImagen validador : validadores) {
-                validador.validar(imagen);
-            }
 
             ByteArrayOutputStream salida = new ByteArrayOutputStream();
             Thumbnails.of(imagen).scale(1.0).outputFormat("jpg").outputQuality(0.85).toOutputStream(salida);

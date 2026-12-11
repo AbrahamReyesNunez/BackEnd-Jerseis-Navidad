@@ -64,7 +64,7 @@ public class JerseyService {
 
     /**
      * Sube un jersey con su foto de delante (obligatoria) y, si se envía, la de detrás (opcional).
-     * Las dos pasan por las mismas comprobaciones (formato, caras, contenido inapropiado).
+     * Las dos pasan por las mismas comprobaciones (formato y tamaño).
      */
     @Transactional
     public MiJerseyResponse subir(Long usuarioId, MultipartFile foto, MultipartFile fotoTrasera) {
